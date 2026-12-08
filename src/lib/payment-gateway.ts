@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { MONTHLY_SUBSCRIPTION_INR } from "./subscription";
+import { verifyRazorpaySignature } from "./razorpay";
 
 export interface GatewayOrderInput {
   organizationId: string;
@@ -21,7 +22,8 @@ export interface GatewayVerifyInput {
   organizationId: string;
   orderId: string;
   paymentId: string;
-  checkoutSignature: string;
+  checkoutSignature?: string;
+  razorpaySignature?: string;
 }
 
 export interface GatewayVerifyResult {
@@ -68,6 +70,27 @@ class ModularCheckoutGateway implements PaymentGatewayAdapter {
   }
 
   async verifyPayment(input: GatewayVerifyInput): Promise<GatewayVerifyResult> {
+    if (input.razorpaySignature) {
+      const rzp = verifyRazorpaySignature({
+        orderId: input.orderId,
+        paymentId: input.paymentId,
+        signature: input.razorpaySignature,
+      });
+      if (!rzp.verified) {
+        return {
+          verified: false,
+          provider: "RAZORPAY",
+          transactionReference: input.paymentId,
+          error: rzp.error ?? "Razorpay payment signature mismatch.",
+        };
+      }
+      return {
+        verified: true,
+        provider: "RAZORPAY",
+        transactionReference: input.paymentId.trim(),
+      };
+    }
+
     const expectedSig = signOrder(
       input.orderId,
       input.organizationId,

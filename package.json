@@ -29,6 +29,7 @@
     "motion": "^15.0.2",
     "next": "^15.2.4",
     "pdfjs-dist": "^4.10.38",
+    "razorpay": "^2.9.8",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.0.2",

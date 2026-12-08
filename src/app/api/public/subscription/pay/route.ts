@@ -15,12 +15,20 @@ import {
 } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 
-const paySubscriptionSchema = z.object({
-  organizationId: z.string().min(1),
-  orderId: z.string().min(4),
-  paymentId: z.string().trim().min(6).max(120),
-  checkoutSignature: z.string().min(16),
-});
+const paySubscriptionSchema = z.union([
+  z.object({
+    organizationId: z.string().min(1),
+    razorpay_order_id: z.string().trim().min(1),
+    razorpay_payment_id: z.string().trim().min(1),
+    razorpay_signature: z.string().trim().min(1),
+  }),
+  z.object({
+    organizationId: z.string().min(1),
+    orderId: z.string().min(4),
+    paymentId: z.string().trim().min(6).max(120),
+    checkoutSignature: z.string().min(16),
+  }),
+]);
 
 export async function POST(req: NextRequest) {
   if (!verifyCsrfOrigin(req)) return csrfForbiddenResponse();
@@ -60,11 +68,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const orderId = "razorpay_order_id" in d ? d.razorpay_order_id : d.orderId;
+    const paymentId = "razorpay_payment_id" in d ? d.razorpay_payment_id : d.paymentId;
+
     const verification = await paymentGateway.verifyPayment({
       organizationId: String(org._id),
-      orderId: d.orderId,
-      paymentId: d.paymentId,
-      checkoutSignature: d.checkoutSignature,
+      orderId,
+      paymentId,
+      checkoutSignature: "checkoutSignature" in d ? d.checkoutSignature : undefined,
+      razorpaySignature: "razorpay_signature" in d ? d.razorpay_signature : undefined,
     });
 
     if (!verification.verified) {
@@ -98,7 +110,7 @@ export async function POST(req: NextRequest) {
       periodStart: now,
       periodEnd: expiry,
       gatewayProvider: verification.provider,
-      gatewayOrderId: d.orderId,
+      gatewayOrderId: orderId,
       gatewayPaymentId: verification.transactionReference,
       paymentReference: verification.transactionReference,
       paymentMethodPlaceholder: `${verification.provider} · ₹${MONTHLY_SUBSCRIPTION_INR}/month`,

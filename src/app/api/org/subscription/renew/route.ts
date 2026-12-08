@@ -48,11 +48,18 @@ export async function GET() {
   });
 }
 
-const renewSchema = z.object({
-  orderId: z.string().min(4),
-  paymentId: z.string().trim().min(6).max(120),
-  checkoutSignature: z.string().min(16),
-});
+const renewSchema = z.union([
+  z.object({
+    razorpay_order_id: z.string().trim().min(1),
+    razorpay_payment_id: z.string().trim().min(1),
+    razorpay_signature: z.string().trim().min(1),
+  }),
+  z.object({
+    orderId: z.string().min(4),
+    paymentId: z.string().trim().min(6).max(120),
+    checkoutSignature: z.string().min(16),
+  }),
+]);
 
 export async function POST(req: NextRequest) {
   if (!verifyCsrfOrigin(req)) return csrfForbiddenResponse();
@@ -71,11 +78,15 @@ export async function POST(req: NextRequest) {
     }
 
     const d = parsed.data;
+    const orderId = "razorpay_order_id" in d ? d.razorpay_order_id : d.orderId;
+    const paymentId = "razorpay_payment_id" in d ? d.razorpay_payment_id : d.paymentId;
+
     const verification = await paymentGateway.verifyPayment({
       organizationId: ctx.organizationId,
-      orderId: d.orderId,
-      paymentId: d.paymentId,
-      checkoutSignature: d.checkoutSignature,
+      orderId,
+      paymentId,
+      checkoutSignature: "checkoutSignature" in d ? d.checkoutSignature : undefined,
+      razorpaySignature: "razorpay_signature" in d ? d.razorpay_signature : undefined,
     });
 
     if (!verification.verified) {
@@ -118,7 +129,7 @@ export async function POST(req: NextRequest) {
       periodStart: now,
       periodEnd: newExpiry,
       gatewayProvider: verification.provider,
-      gatewayOrderId: d.orderId,
+      gatewayOrderId: orderId,
       gatewayPaymentId: verification.transactionReference,
       paymentReference: verification.transactionReference,
       paymentMethodPlaceholder: `${verification.provider} · Monthly Renewal`,

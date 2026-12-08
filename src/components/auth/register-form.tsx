@@ -22,6 +22,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PotionActionButton } from "@/components/ui/potion-action-button";
+import {
+  RazorpayCheckoutButton,
+  type RazorpaySuccessResponse,
+} from "@/components/payments/razorpay-checkout-button";
 import { formatDateTimeIST } from "@/lib/utils";
 
 const SUGGESTED_CLASSES = [
@@ -126,7 +130,6 @@ export function RegisterForm({
 
   const [registeredOrg, setRegisteredOrg] = React.useState<RegisteredOrg | null>(null);
   const [checkoutOrder, setCheckoutOrder] = React.useState<CheckoutOrder | null>(null);
-  const [paymentRef, setPaymentRef] = React.useState("");
 
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
@@ -177,26 +180,42 @@ export function RegisterForm({
           maxStudentCapacity: Number(maxStudentCapacity),
         }),
       });
-      const json = await res.json();
+      const raw = await res.text();
+      let json: Record<string, unknown> | null = null;
+      try {
+        json = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+      } catch {
+        json = null;
+      }
+
       if (!res.ok) {
-        setErrorMsg(json.error || "Registration failed.");
+        const apiError =
+          json && typeof json.error === "string"
+            ? json.error
+            : `Registration request failed (HTTP ${res.status}). Please retry.`;
+        setErrorMsg(apiError);
         return;
       }
 
-      setRegisteredOrg(json.organization);
-      setCheckoutOrder(json.checkoutOrder);
-      setPaymentRef(`TXN-${json.checkoutOrder.orderId.replace("ORD-", "")}`);
+      if (!json || !json.organization || !json.checkoutOrder) {
+        setErrorMsg("Unexpected server response while creating registration.");
+        return;
+      }
+
+      setRegisteredOrg(json.organization as RegisteredOrg);
+      setCheckoutOrder(json.checkoutOrder as CheckoutOrder);
       setStep("PAYMENT");
     } catch {
-      setErrorMsg("Network error submitting registration.");
+      setErrorMsg(
+        "Unable to reach the registration server. Please confirm the server is running and try again."
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleCompletePayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!registeredOrg || !checkoutOrder) return;
+  const handleRazorpaySuccess = async (rzpResponse: RazorpaySuccessResponse) => {
+    if (!registeredOrg) return;
     setErrorMsg(null);
     setSubmitting(true);
 
@@ -206,9 +225,9 @@ export function RegisterForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           organizationId: registeredOrg._id,
-          orderId: checkoutOrder.orderId,
-          paymentId: paymentRef.trim(),
-          checkoutSignature: checkoutOrder.checkoutSignature,
+          razorpay_order_id: rzpResponse.razorpay_order_id,
+          razorpay_payment_id: rzpResponse.razorpay_payment_id,
+          razorpay_signature: rzpResponse.razorpay_signature,
         }),
       });
       const json = await res.json();
@@ -219,7 +238,7 @@ export function RegisterForm({
       setRegisteredOrg(json.organization);
       setStep("DONE");
     } catch {
-      setErrorMsg("Network error verifying payment.");
+      setErrorMsg("Network error recording verified payment.");
     } finally {
       setSubmitting(false);
     }
@@ -621,7 +640,7 @@ export function RegisterForm({
             </div>
           </form>
         ) : step === "PAYMENT" && registeredOrg && checkoutOrder ? (
-          <form onSubmit={handleCompletePayment} className="mt-6 space-y-5">
+          <div className="mt-6 space-y-5">
             <div className="rounded-xl border border-[#9DBEB8]/60 bg-[#F4F8F7] p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -641,45 +660,44 @@ export function RegisterForm({
 
               <div className="border-t border-[#9DBEB8]/50 pt-3 grid gap-2 text-xs text-[#245361] sm:grid-cols-2">
                 <div>
-                  Gateway Adapter:{" "}
-                  <strong className="text-[#194350]">{checkoutOrder.provider}</strong>
+                  Gateway:{" "}
+                  <strong className="text-[#194350]">Razorpay Standard Checkout</strong>
                 </div>
                 <div>
-                  Order Reference:{" "}
-                  <strong className="font-mono text-[#194350]">{checkoutOrder.orderId}</strong>
+                  Registration Ref:{" "}
+                  <strong className="font-mono text-[#194350]">{registeredOrg.orgCode}</strong>
                 </div>
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="pay-ref" className="text-xs font-semibold text-[#194350]">
-                Payment Transaction Reference (UPI / Card / Gateway ID) *
-              </label>
-              <Input
-                id="pay-ref"
-                required
-                minLength={6}
-                value={paymentRef}
-                onChange={(e) => setPaymentRef(e.target.value)}
-                className="bg-white border-[#9DBEB8]/70"
-                placeholder="e.g. TXN-HSCBT-..."
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <Button type="button" variant="outline" onClick={() => setStep("FORM")}>
                 <X className="h-4 w-4" aria-hidden="true" />
                 Edit Details
               </Button>
-              <PotionActionButton
-                type="submit"
-                loading={submitting}
-                className="sm:w-auto sm:min-w-[300px]"
-              >
-                {submitting ? "Verifying Payment..." : "Complete ₹1,000 Subscription Payment"}
-              </PotionActionButton>
+              <RazorpayCheckoutButton
+                amountPaise={100000}
+                receipt={`reg_${registeredOrg.orgCode}`.slice(0, 40)}
+                name={platformName}
+                description="HSCBT Monthly Subscription (₹1,000/month)"
+                prefill={{
+                  name: ownerName.trim() || name.trim(),
+                  email: email.trim(),
+                  contact: phone.trim(),
+                }}
+                notes={{
+                  organizationId: registeredOrg._id,
+                  orgCode: registeredOrg.orgCode,
+                  purpose: "INITIAL_SUBSCRIPTION",
+                }}
+                buttonLabel="Pay ₹1,000 with Razorpay"
+                busyLabel={submitting ? "Activating Account..." : "Opening Razorpay Checkout..."}
+                disabled={submitting}
+                onPaymentSuccess={handleRazorpaySuccess}
+                onPaymentError={(message) => setErrorMsg(message)}
+              />
             </div>
-          </form>
+          </div>
         ) : registeredOrg ? (
           <div className="mt-6 space-y-5">
             <div className="rounded-xl border border-[#9DBEB8] bg-[#9DBEB8]/20 p-5 space-y-3">

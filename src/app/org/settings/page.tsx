@@ -1,11 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Settings, CreditCard, ShieldCheck, KeyRound } from "lucide-react";
+import { Settings, CreditCard, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  RazorpayCheckoutButton,
+  type RazorpaySuccessResponse,
+} from "@/components/payments/razorpay-checkout-button";
 import { formatDateTimeIST } from "@/lib/utils";
 
 interface SubscriptionInfo {
@@ -19,13 +23,6 @@ interface SubscriptionInfo {
   daysRemaining: number;
 }
 
-interface RenewalOrder {
-  provider: string;
-  orderId: string;
-  amountInr: number;
-  checkoutSignature: string;
-}
-
 export default function OrgSettingsPage() {
   const [orgCode, setOrgCode] = React.useState("");
   const [adminCode, setAdminCode] = React.useState("");
@@ -34,8 +31,6 @@ export default function OrgSettingsPage() {
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [subscription, setSubscription] = React.useState<SubscriptionInfo | null>(null);
-  const [renewalOrder, setRenewalOrder] = React.useState<RenewalOrder | null>(null);
-  const [renewalRef, setRenewalRef] = React.useState("");
   const [renewing, setRenewing] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
@@ -60,10 +55,6 @@ export default function OrgSettingsPage() {
     if (subRes.ok) {
       const sj = await subRes.json();
       if (sj.subscription) setSubscription(sj.subscription);
-      if (sj.checkoutOrder) {
-        setRenewalOrder(sj.checkoutOrder);
-        setRenewalRef(`TXN-${sj.checkoutOrder.orderId.replace("ORD-", "")}`);
-      }
     }
   }, []);
 
@@ -101,9 +92,7 @@ export default function OrgSettingsPage() {
     } else setErr(json.error || "Failed to update password.");
   };
 
-  const handleRenewSubscription = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!renewalOrder) return;
+  const handleRazorpayRenewalSuccess = async (rzpResponse: RazorpaySuccessResponse) => {
     setRenewing(true);
     setMsg(null);
     setErr(null);
@@ -112,9 +101,9 @@ export default function OrgSettingsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderId: renewalOrder.orderId,
-          paymentId: renewalRef.trim(),
-          checkoutSignature: renewalOrder.checkoutSignature,
+          razorpay_order_id: rzpResponse.razorpay_order_id,
+          razorpay_payment_id: rzpResponse.razorpay_payment_id,
+          razorpay_signature: rzpResponse.razorpay_signature,
         }),
       });
       const json = await res.json();
@@ -122,7 +111,7 @@ export default function OrgSettingsPage() {
         setErr(json.error || "Renewal payment verification failed.");
         return;
       }
-      setMsg("Monthly subscription renewed for 30 days (₹1,000/month)!");
+      setMsg("Monthly subscription renewed for 30 days via Razorpay (₹1,000/month)!");
       loadAll();
     } finally {
       setRenewing(false);
@@ -204,35 +193,33 @@ export default function OrgSettingsPage() {
               ) : null}
             </div>
 
-            {renewalOrder ? (
-              <form
-                onSubmit={handleRenewSubscription}
-                className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3"
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-navy-900">
-                    Extend / Renew Subscription (+30 Days)
-                  </span>
-                  <span className="font-mono text-slate-500">{renewalOrder.provider}</span>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="renew-ref" className="text-xs font-medium text-slate-700">
-                    Payment Reference ID (Order {renewalOrder.orderId})
-                  </label>
-                  <Input
-                    id="renew-ref"
-                    required
-                    minLength={6}
-                    value={renewalRef}
-                    onChange={(e) => setRenewalRef(e.target.value)}
-                  />
-                </div>
-                <Button type="submit" disabled={renewing} className="w-full">
-                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                  {renewing ? "Processing Renewal..." : "Pay ₹1,000 & Renew Monthly Plan"}
-                </Button>
-              </form>
-            ) : null}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-navy-900">
+                  Extend / Renew Subscription (+30 Days)
+                </span>
+                <span className="font-mono text-slate-500">RAZORPAY</span>
+              </div>
+              <p className="text-xs text-slate-600">
+                Complete secure ₹1,000 payment via UPI, Card, or NetBanking to extend your
+                organization subscription by 30 days.
+              </p>
+              <RazorpayCheckoutButton
+                amountPaise={100000}
+                receipt={`ren_${orgCode || "org"}_${Date.now()}`.slice(0, 40)}
+                description="HSCBT Monthly Subscription Renewal (30 Days)"
+                notes={{
+                  orgCode: orgCode || "ORG",
+                  purpose: "MONTHLY_RENEWAL",
+                }}
+                buttonLabel="Pay ₹1,000 & Renew Monthly Plan"
+                busyLabel={renewing ? "Updating Subscription..." : "Opening Razorpay Checkout..."}
+                disabled={renewing}
+                className="w-full rounded-lg"
+                onPaymentSuccess={handleRazorpayRenewalSuccess}
+                onPaymentError={(message) => setErr(message)}
+              />
+            </div>
           </CardContent>
         </Card>
       ) : null}

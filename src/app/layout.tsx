@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 
@@ -26,6 +27,10 @@ export default function RootLayout({
           Skip to main content
         </a>
         {children}
+        <Script
+          src="https://checkout.razorpay.com/v1/checkout.js"
+          strategy="lazyOnload"
+        />
       </body>
     </html>
   );
