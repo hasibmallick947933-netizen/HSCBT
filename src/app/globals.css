@@ -1,0 +1,183 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 169 21% 68%;
+  --foreground: 194 52% 21%;
+  --card: 180 25% 97%;
+  --card-foreground: 194 52% 21%;
+  --popover: 180 25% 97%;
+  --popover-foreground: 194 52% 21%;
+  --primary: 194 52% 21%;
+  --primary-foreground: 11 100% 85%;
+  --secondary: 11 100% 85%;
+  --secondary-foreground: 194 52% 21%;
+  --muted: 169 21% 68%;
+  --muted-foreground: 194 42% 26%;
+  --accent: 3 100% 75%;
+  --accent-foreground: 194 52% 21%;
+  --destructive: 194 52% 21%;
+  --destructive-foreground: 11 100% 85%;
+  --border: 169 18% 58%;
+  --input: 169 18% 58%;
+  --ring: 3 100% 75%;
+  --radius: 0.625rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    color-scheme: light;
+    scroll-padding-top: 84px;
+  }
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+  .lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+  .lenis.lenis-smooth [data-lenis-prevent] {
+    overscroll-behavior: contain;
+  }
+  .lenis.lenis-stopped {
+    overflow: clip;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
+  }
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(25, 67, 80, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.table-region {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+.table-region table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.table-region thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.full-dvh {
+  height: 100vh;
+}
+@supports (height: 100dvh) {
+  .full-dvh {
+    height: 100dvh;
+  }
+}
+
+.slide-card-h {
+  height: 46vh;
+  min-height: 260px;
+  max-height: 520px;
+}
+@supports (height: 46dvh) {
+  .slide-card-h {
+    height: 46dvh;
+  }
+}
+
+@keyframes potion-ring-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes potion-bubble-rise {
+  0% {
+    transform: translateY(10px) scale(0.55);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.92;
+  }
+  80% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(-16px) scale(1.08);
+    opacity: 0;
+  }
+}
+
+@keyframes potion-fingerprint-fade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.75);
+  }
+  14% {
+    opacity: 0.58;
+    transform: translate(-50%, -50%) scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.16);
+  }
+}
+
+.potion-ring-spin {
+  animation: potion-ring-spin 5.5s linear infinite;
+}
+.group:hover .potion-ring-spin,
+.group:active .potion-ring-spin {
+  animation-duration: 2.1s;
+}
+
+.potion-bubble {
+  animation: potion-bubble-rise 2.2s ease-in infinite;
+}
+.group:hover .potion-bubble {
+  animation-duration: 1.35s;
+}
+
+.potion-fingerprint-mark {
+  animation: potion-fingerprint-fade 1.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .potion-ring-spin,
+  .potion-bubble {
+    animation: none;
+  }
+}

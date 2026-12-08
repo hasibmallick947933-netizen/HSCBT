@@ -1,0 +1,765 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  Building2,
+  UserCheck,
+  Plus,
+  X,
+  Check,
+  CheckCircle2,
+  AlertCircle,
+  ShieldCheck,
+  Clock,
+  Mail,
+  Phone,
+  MapPin,
+  Users,
+  UserPlus,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PotionActionButton } from "@/components/ui/potion-action-button";
+import { formatDateTimeIST } from "@/lib/utils";
+
+const SUGGESTED_CLASSES = [
+  "Class 6",
+  "Class 7",
+  "Class 8",
+  "Class 9",
+  "Class 10",
+  "Class 11",
+  "Class 12",
+  "Dropper",
+  "Foundation",
+];
+
+const SUGGESTED_SUBJECTS = [
+  "Physics",
+  "Chemistry",
+  "Maths",
+  "Biology",
+  "English",
+  "Computer Science",
+];
+
+interface CheckoutOrder {
+  provider: string;
+  orderId: string;
+  amountInr: number;
+  currency: string;
+  checkoutSignature: string;
+}
+
+interface RegisteredOrg {
+  _id: string;
+  orgCode: string;
+  name: string;
+  type: "COACHING_CENTRE" | "PRIVATE_TUTOR";
+  subscriptionAmountInr: number;
+  subscriptionStartDate?: string;
+  subscriptionExpiryDate?: string;
+  paymentReference?: string;
+}
+
+export function RegisterForm({
+  platformName,
+  initialOrgType,
+  embedded = false,
+  onOrgTypeChange,
+}: {
+  platformName: string;
+  platformTagline?: string;
+  platformLogoUrl?: string;
+  initialOrgType?: "COACHING_CENTRE" | "PRIVATE_TUTOR";
+  embedded?: boolean;
+  onOrgTypeChange?: (next: "COACHING_CENTRE" | "PRIVATE_TUTOR") => void;
+}) {
+  const searchParams = useSearchParams();
+  const resolvedInitial =
+    initialOrgType ??
+    (searchParams.get("type") === "PRIVATE_TUTOR" ? "PRIVATE_TUTOR" : "COACHING_CENTRE");
+
+  const [orgType, setOrgType] = React.useState<"COACHING_CENTRE" | "PRIVATE_TUTOR">(
+    resolvedInitial
+  );
+  React.useEffect(() => {
+    if (initialOrgType) {
+      setOrgType(initialOrgType);
+      return;
+    }
+    const t = searchParams.get("type");
+    if (t === "COACHING_CENTRE" || t === "PRIVATE_TUTOR") {
+      setOrgType(t);
+    }
+  }, [initialOrgType, searchParams]);
+
+  const selectOrgType = (next: "COACHING_CENTRE" | "PRIVATE_TUTOR") => {
+    setOrgType(next);
+    onOrgTypeChange?.(next);
+  };
+
+  const [step, setStep] = React.useState<"FORM" | "PAYMENT" | "DONE">("FORM");
+  const [name, setName] = React.useState("");
+  const [ownerName, setOwnerName] = React.useState("");
+  const [email, setEmail] = React.useState("");
+  const [phone, setPhone] = React.useState("");
+  const [address, setAddress] = React.useState("");
+  const [teachingExperience, setTeachingExperience] = React.useState("");
+
+  const [classesTaught, setClassesTaught] = React.useState<string[]>(["Class 11", "Class 12"]);
+  const [showCustomClass, setShowCustomClass] = React.useState(false);
+  const [customClass, setCustomClass] = React.useState("");
+
+  const [subjectsTaught, setSubjectsTaught] = React.useState<string[]>([
+    "Physics",
+    "Chemistry",
+    "Maths",
+  ]);
+  const [showCustomSubject, setShowCustomSubject] = React.useState(false);
+  const [customSubject, setCustomSubject] = React.useState("");
+
+  const [currentStudentCount, setCurrentStudentCount] = React.useState(25);
+  const [maxStudentCapacity, setMaxStudentCapacity] = React.useState(100);
+
+  const [registeredOrg, setRegisteredOrg] = React.useState<RegisteredOrg | null>(null);
+  const [checkoutOrder, setCheckoutOrder] = React.useState<CheckoutOrder | null>(null);
+  const [paymentRef, setPaymentRef] = React.useState("");
+
+  const [submitting, setSubmitting] = React.useState(false);
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  const addTag = (
+    raw: string,
+    list: string[],
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    clearInput?: () => void
+  ) => {
+    const val = raw.trim();
+    if (!val) return;
+    if (!list.some((x) => x.toLowerCase() === val.toLowerCase())) {
+      setter([...list, val]);
+    }
+    clearInput?.();
+  };
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    if (classesTaught.length === 0) {
+      setErrorMsg("Please select or add at least one class.");
+      return;
+    }
+    if (subjectsTaught.length === 0) {
+      setErrorMsg("Please select or add at least one subject.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/public/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: orgType,
+          name: name.trim(),
+          ownerName: ownerName.trim() || name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          address: address.trim(),
+          teachingExperience: teachingExperience.trim() || undefined,
+          classesTaught,
+          subjectsTaught,
+          currentStudentCount: Number(currentStudentCount),
+          maxStudentCapacity: Number(maxStudentCapacity),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setErrorMsg(json.error || "Registration failed.");
+        return;
+      }
+
+      setRegisteredOrg(json.organization);
+      setCheckoutOrder(json.checkoutOrder);
+      setPaymentRef(`TXN-${json.checkoutOrder.orderId.replace("ORD-", "")}`);
+      setStep("PAYMENT");
+    } catch {
+      setErrorMsg("Network error submitting registration.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCompletePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!registeredOrg || !checkoutOrder) return;
+    setErrorMsg(null);
+    setSubmitting(true);
+
+    try {
+      const res = await fetch("/api/public/subscription/pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: registeredOrg._id,
+          orderId: checkoutOrder.orderId,
+          paymentId: paymentRef.trim(),
+          checkoutSignature: checkoutOrder.checkoutSignature,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setErrorMsg(json.error || "Payment verification failed.");
+        return;
+      }
+      setRegisteredOrg(json.organization);
+      setStep("DONE");
+    } catch {
+      setErrorMsg("Network error verifying payment.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const customClassesAdded = classesTaught.filter((c) => !SUGGESTED_CLASSES.includes(c));
+  const customSubjectsAdded = subjectsTaught.filter((s) => !SUGGESTED_SUBJECTS.includes(s));
+
+  return (
+    <div className="w-full">
+      <div
+        className={
+          embedded
+            ? "bg-transparent"
+            : "rounded-2xl border border-[#9DBEB8]/60 bg-white p-6 sm:p-8 lg:p-10 shadow-sm"
+        }
+      >
+        {/* Top Header + Coaching Center / Private Teacher Toggle */}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-[28px] font-display font-bold tracking-tight text-[#194350]">
+              {orgType === "COACHING_CENTRE"
+                ? "Register Your Coaching Center"
+                : "Register as a Private Tuition Teacher"}
+            </h1>
+            <p className="mt-1 text-sm text-[#245361]">
+              {orgType === "COACHING_CENTRE"
+                ? "Create an institutional CBT account to schedule mock tests, manage batches, and issue Unique Student IDs."
+                : "Create your classroom CBT account to schedule mock tests, track progress, and issue Unique Student IDs."}
+            </p>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Organization type"
+            className="inline-flex rounded-xl bg-[#9DBEB8]/25 p-1 border border-[#9DBEB8]/50 shrink-0 self-start"
+          >
+            <button
+              type="button"
+              onClick={() => selectOrgType("COACHING_CENTRE")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                orgType === "COACHING_CENTRE"
+                  ? "bg-[#194350] text-white shadow-sm"
+                  : "text-[#194350] hover:bg-white/60"
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Coaching Center
+            </button>
+            <button
+              type="button"
+              onClick={() => selectOrgType("PRIVATE_TUTOR")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                orgType === "PRIVATE_TUTOR"
+                  ? "bg-[#194350] text-white shadow-sm"
+                  : "text-[#194350] hover:bg-white/60"
+              }`}
+            >
+              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Private Teacher
+            </button>
+          </div>
+        </div>
+
+        {errorMsg ? (
+          <div
+            role="alert"
+            className="mt-5 flex items-start gap-2 rounded-xl border border-[#FF8882] bg-[#FFC2B4]/35 p-3.5 text-sm text-[#194350]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#194350]" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+        ) : null}
+
+        {step === "FORM" ? (
+          <form onSubmit={handleRegisterSubmit} className="mt-6 space-y-5">
+            {/* Row 1: Org Name + Owner Name */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="reg-name" className="block text-xs font-semibold text-[#194350]">
+                  {orgType === "COACHING_CENTRE"
+                    ? "Coaching Center Name"
+                    : "Tuition / Classroom Name"}
+                </label>
+                <Input
+                  id="reg-name"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                  placeholder={
+                    orgType === "COACHING_CENTRE"
+                      ? "Vanguard Science Academy"
+                      : "Prof. Sharma Physics Classroom"
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="reg-owner" className="block text-xs font-semibold text-[#194350]">
+                  {orgType === "COACHING_CENTRE" ? "Owner Full Name" : "Teacher Full Name"}
+                </label>
+                <Input
+                  id="reg-owner"
+                  required
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                  className="bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                  placeholder="Dr. Rajeshwar Kulkarni"
+                />
+              </div>
+            </div>
+
+            {/* Row 2: Email + Phone with icons */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="reg-email" className="block text-xs font-semibold text-[#194350]">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <Mail
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6F9B97]"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="reg-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="pl-10 bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                    placeholder="admin@vanguardacademy.edu"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="reg-phone" className="block text-xs font-semibold text-[#194350]">
+                  Phone Number
+                </label>
+                <div className="relative">
+                  <Phone
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6F9B97]"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="reg-phone"
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="pl-10 bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                    placeholder="+91 98765 43210"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Row 3: Address */}
+            <div className="space-y-1.5">
+              <label htmlFor="reg-addr" className="block text-xs font-semibold text-[#194350]">
+                Address
+              </label>
+              <div className="relative">
+                <MapPin
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6F9B97]"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="reg-addr"
+                  required
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="pl-10 bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                  placeholder="Plot 42, Sector 14, Knowledge Park, Kota, Rajasthan"
+                />
+              </div>
+            </div>
+
+            {orgType === "PRIVATE_TUTOR" ? (
+              <div className="space-y-1.5">
+                <label htmlFor="reg-exp" className="block text-xs font-semibold text-[#194350]">
+                  Teaching Experience (Optional)
+                </label>
+                <Input
+                  id="reg-exp"
+                  value={teachingExperience}
+                  onChange={(e) => setTeachingExperience(e.target.value)}
+                  className="bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                  placeholder="e.g. 10 Years NEET / JEE Coaching"
+                />
+              </div>
+            ) : null}
+
+            {/* Row 4: Enrolled Students + Capacity */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="reg-curr" className="block text-xs font-semibold text-[#194350]">
+                  Enrolled Students
+                </label>
+                <div className="relative">
+                  <Users
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6F9B97]"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="reg-curr"
+                    type="number"
+                    min={0}
+                    required
+                    value={currentStudentCount}
+                    onChange={(e) => setCurrentStudentCount(Number(e.target.value))}
+                    className="pl-10 bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="reg-cap" className="block text-xs font-semibold text-[#194350]">
+                  Maximum Student Capacity Needed
+                </label>
+                <div className="relative">
+                  <UserPlus
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6F9B97]"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="reg-cap"
+                    type="number"
+                    min={1}
+                    required
+                    value={maxStudentCapacity}
+                    onChange={(e) => setMaxStudentCapacity(Number(e.target.value))}
+                    className="pl-10 bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Row 5: Class Selection */}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#194350]">Class Selection</span>
+                <span className="text-[11px] text-[#306270]">Select all applicable batches</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[...SUGGESTED_CLASSES, ...customClassesAdded].map((c) => {
+                  const active = classesTaught.includes(c);
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() =>
+                        active
+                          ? setClassesTaught((prev) => prev.filter((x) => x !== c))
+                          : addTag(c, classesTaught, setClassesTaught)
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs border transition-colors ${
+                        active
+                          ? "bg-[#9DBEB8]/35 border-[#194350]/50 text-[#194350] font-semibold"
+                          : "bg-white border-[#9DBEB8]/70 text-[#194350]/80 hover:border-[#194350]"
+                      }`}
+                    >
+                      {active ? <Check className="h-3.5 w-3.5 text-[#194350]" aria-hidden="true" /> : null}
+                      <span>{c}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setShowCustomClass((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs border border-[#9DBEB8]/70 bg-white text-[#194350]/80 hover:border-[#194350]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Other</span>
+                </button>
+              </div>
+              {showCustomClass ? (
+                <div className="flex gap-2 pt-1">
+                  <Input
+                    value={customClass}
+                    onChange={(e) => setCustomClass(e.target.value)}
+                    placeholder="Add custom class (e.g. Crash Course, Olympiad)"
+                    className="bg-white border-[#9DBEB8]/70"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addTag(customClass, classesTaught, setClassesTaught, () => {
+                          setCustomClass("");
+                          setShowCustomClass(false);
+                        });
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      addTag(customClass, classesTaught, setClassesTaught, () => {
+                        setCustomClass("");
+                        setShowCustomClass(false);
+                      })
+                    }
+                  >
+                    Add
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Row 6: Subject Selection */}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#194350]">Subject Selection</span>
+                <span className="text-[11px] text-[#306270]">
+                  {orgType === "COACHING_CENTRE"
+                    ? "Core subjects taught at your center"
+                    : "Core subjects taught in your classes"}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[...SUGGESTED_SUBJECTS, ...customSubjectsAdded].map((s) => {
+                  const active = subjectsTaught.includes(s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() =>
+                        active
+                          ? setSubjectsTaught((prev) => prev.filter((x) => x !== s))
+                          : addTag(s, subjectsTaught, setSubjectsTaught)
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs border transition-colors ${
+                        active
+                          ? "bg-[#9DBEB8]/35 border-[#194350]/50 text-[#194350] font-semibold"
+                          : "bg-white border-[#9DBEB8]/70 text-[#194350]/80 hover:border-[#194350]"
+                      }`}
+                    >
+                      {active ? <Check className="h-3.5 w-3.5 text-[#194350]" aria-hidden="true" /> : null}
+                      <span>{s}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setShowCustomSubject((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs border border-[#9DBEB8]/70 bg-white text-[#194350]/80 hover:border-[#194350]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Other</span>
+                </button>
+              </div>
+              {showCustomSubject ? (
+                <div className="flex gap-2 pt-1">
+                  <Input
+                    value={customSubject}
+                    onChange={(e) => setCustomSubject(e.target.value)}
+                    placeholder="Add custom subject (e.g. Organic Chemistry)"
+                    className="bg-white border-[#9DBEB8]/70"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addTag(customSubject, subjectsTaught, setSubjectsTaught, () => {
+                          setCustomSubject("");
+                          setShowCustomSubject(false);
+                        });
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      addTag(customSubject, subjectsTaught, setSubjectsTaught, () => {
+                        setCustomSubject("");
+                        setShowCustomSubject(false);
+                      })
+                    }
+                  >
+                    Add
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Submit Button & Footer Caption */}
+            <div className="pt-2 space-y-3">
+              <PotionActionButton type="submit" loading={submitting}>
+                {submitting
+                  ? "Submitting..."
+                  : orgType === "COACHING_CENTRE"
+                  ? "Register Coaching Center (₹1,000/month)"
+                  : "Register Private Tuition Teacher (₹1,000/month)"}
+              </PotionActionButton>
+              <p className="text-center text-xs text-[#306270]">
+                By registering, you agree to {platformName}&apos;s Academic Integrity &amp; Data
+                Protection standards.
+              </p>
+            </div>
+          </form>
+        ) : step === "PAYMENT" && registeredOrg && checkoutOrder ? (
+          <form onSubmit={handleCompletePayment} className="mt-6 space-y-5">
+            <div className="rounded-xl border border-[#9DBEB8]/60 bg-[#F4F8F7] p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#306270]">
+                    Monthly SaaS Subscription Checkout
+                  </p>
+                  <h2 className="text-lg font-bold text-[#194350]">{registeredOrg.name}</h2>
+                  <p className="font-mono text-xs text-[#245361]">
+                    Organization Code: {registeredOrg.orgCode}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-2xl font-bold text-[#194350]">₹1,000</p>
+                  <p className="text-xs text-[#306270]">per month (30 days)</p>
+                </div>
+              </div>
+
+              <div className="border-t border-[#9DBEB8]/50 pt-3 grid gap-2 text-xs text-[#245361] sm:grid-cols-2">
+                <div>
+                  Gateway Adapter:{" "}
+                  <strong className="text-[#194350]">{checkoutOrder.provider}</strong>
+                </div>
+                <div>
+                  Order Reference:{" "}
+                  <strong className="font-mono text-[#194350]">{checkoutOrder.orderId}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="pay-ref" className="text-xs font-semibold text-[#194350]">
+                Payment Transaction Reference (UPI / Card / Gateway ID) *
+              </label>
+              <Input
+                id="pay-ref"
+                required
+                minLength={6}
+                value={paymentRef}
+                onChange={(e) => setPaymentRef(e.target.value)}
+                className="bg-white border-[#9DBEB8]/70"
+                placeholder="e.g. TXN-HSCBT-..."
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Button type="button" variant="outline" onClick={() => setStep("FORM")}>
+                <X className="h-4 w-4" aria-hidden="true" />
+                Edit Details
+              </Button>
+              <PotionActionButton
+                type="submit"
+                loading={submitting}
+                className="sm:w-auto sm:min-w-[300px]"
+              >
+                {submitting ? "Verifying Payment..." : "Complete ₹1,000 Subscription Payment"}
+              </PotionActionButton>
+            </div>
+          </form>
+        ) : registeredOrg ? (
+          <div className="mt-6 space-y-5">
+            <div className="rounded-xl border border-[#9DBEB8] bg-[#9DBEB8]/20 p-5 space-y-3">
+              <div className="flex items-center gap-2 text-[#194350]">
+                <CheckCircle2 className="h-6 w-6 shrink-0" aria-hidden="true" />
+                <h2 className="text-lg font-bold">
+                  Registration &amp; ₹1,000 Subscription Submitted!
+                </h2>
+              </div>
+              <p className="text-sm text-[#194350]">
+                Your payment has been verified and recorded. Your registration is now{" "}
+                <strong>awaiting Platform Owner verification &amp; approval</strong>.
+              </p>
+              <div className="grid gap-2 rounded-lg bg-white p-4 text-xs border border-[#9DBEB8]/60 sm:grid-cols-2">
+                <div>
+                  <span className="text-[#306270]">Organization Name:</span>{" "}
+                  <strong className="text-[#194350]">{registeredOrg.name}</strong>
+                </div>
+                <div>
+                  <span className="text-[#306270]">Organization Code:</span>{" "}
+                  <strong className="font-mono text-[#194350]">{registeredOrg.orgCode}</strong>
+                </div>
+                <div>
+                  <span className="text-[#306270]">Payment Reference:</span>{" "}
+                  <strong className="font-mono text-[#194350]">
+                    {registeredOrg.paymentReference}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[#306270]">Subscription Fee:</span>{" "}
+                  <strong className="text-[#194350]">₹1,000 / month</strong>
+                </div>
+                {registeredOrg.subscriptionExpiryDate ? (
+                  <div className="sm:col-span-2">
+                    <span className="text-[#306270]">Cycle Valid Until (upon activation):</span>{" "}
+                    <strong className="text-[#194350]">
+                      {formatDateTimeIST(registeredOrg.subscriptionExpiryDate)}
+                    </strong>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#FFC2B4] bg-[#FFC2B4]/30 p-4 text-xs text-[#194350] flex items-start gap-2.5">
+              <Clock className="h-4 w-4 shrink-0 mt-0.5 text-[#194350]" aria-hidden="true" />
+              <p>
+                Once the Platform Owner approves your request, your{" "}
+                <strong>permanent unique Admin ID</strong> and temporary initial password will
+                be activated for{" "}
+                <strong>
+                  {registeredOrg.type === "COACHING_CENTRE"
+                    ? "Coaching Center Login"
+                    : "Private Tuition Teacher Login"}
+                </strong>
+                .
+              </p>
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-3">
+              <Link
+                href="/"
+                className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[#9DBEB8] px-4 py-2 text-sm font-medium text-[#194350] hover:bg-[#9DBEB8]/15"
+              >
+                Return Home
+              </Link>
+              <Link
+                href={
+                  registeredOrg.type === "COACHING_CENTRE"
+                    ? "/tutor?type=COACHING_CENTRE&mode=login"
+                    : "/tutor?type=PRIVATE_TUTOR&mode=login"
+                }
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#194350] px-5 py-2 text-sm font-semibold text-white hover:bg-[#102D37]"
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                Go to Portal Sign In
+              </Link>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
