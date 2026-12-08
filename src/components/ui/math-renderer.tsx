@@ -3,7 +3,7 @@
 import * as React from "react";
 import katex from "katex";
 import "katex/contrib/mhchem";
-import DOMPurify from "isomorphic-dompurify";
+import { sanitizeHtmlContent } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
 
 export function MathRenderer({
@@ -47,32 +47,7 @@ export function MathRenderer({
       working = working.replace(/\n/g, "<br />");
     }
 
-    let safeHtml = DOMPurify.sanitize(working, {
-      ALLOWED_TAGS: [
-        "b",
-        "i",
-        "u",
-        "em",
-        "strong",
-        "sub",
-        "sup",
-        "br",
-        "p",
-        "span",
-        "ul",
-        "ol",
-        "li",
-        "code",
-        "pre",
-        "table",
-        "thead",
-        "tbody",
-        "tr",
-        "th",
-        "td",
-      ],
-      ALLOWED_ATTR: ["class"],
-    });
+    let safeHtml = sanitizeHtmlContent(working);
 
     for (const tok of tokens) {
       safeHtml = safeHtml.replace(tok.placeholder, tok.html);

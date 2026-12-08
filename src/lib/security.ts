@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import DOMPurify from "isomorphic-dompurify";
 
 interface RateBucket {
   count: number;
@@ -69,34 +68,7 @@ export function csrfForbiddenResponse(): NextResponse {
   );
 }
 
-export function sanitizeHtmlContent(input: string): string {
-  return DOMPurify.sanitize(input, {
-    ALLOWED_TAGS: [
-      "b",
-      "i",
-      "u",
-      "em",
-      "strong",
-      "sub",
-      "sup",
-      "br",
-      "p",
-      "span",
-      "ul",
-      "ol",
-      "li",
-      "code",
-      "pre",
-      "table",
-      "thead",
-      "tbody",
-      "tr",
-      "th",
-      "td",
-    ],
-    ALLOWED_ATTR: ["class"],
-  });
-}
+export { sanitizeHtmlContent } from "./sanitize";
 
 export function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
