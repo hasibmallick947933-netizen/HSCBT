@@ -176,8 +176,15 @@ const ScrollFloat: React.FC<ScrollFloatProps> = ({
 
     mm.add("(prefers-reduced-motion: no-preference)", () => {
       const timeline = playOnMount
-        ? gsap.timeline()
+        ? gsap.timeline({
+            onComplete: () => {
+              gsap.set(targets, { willChange: "auto" });
+            },
+          })
         : gsap.timeline({
+            onComplete: () => {
+              gsap.set(targets, { willChange: "auto" });
+            },
             scrollTrigger: {
               trigger: el,
               scroller,

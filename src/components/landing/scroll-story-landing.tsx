@@ -3,8 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import Lenis from "lenis";
 import {
   ArrowRight,
   ArrowDown,
@@ -189,177 +187,210 @@ export function ScrollStoryLanding({
   const [reducedMotion, setReducedMotion] = React.useState(false);
 
   const rootRef = React.useRef<HTMLDivElement | null>(null);
-  const lenisRef = React.useRef<Lenis | null>(null);
 
   const desktopTrackRef = React.useRef<HTMLDivElement | null>(null);
   const desktopVideoRefs = React.useRef<(HTMLVideoElement | null)[]>([]);
   const mobileVideoRefs = React.useRef<(HTMLVideoElement | null)[]>([]);
-
-  const targetDesktopProg = React.useRef(0);
-  const currentDesktopProg = React.useRef(0);
+  const portalVideoRefs = React.useRef<(HTMLVideoElement | null)[]>([]);
 
   const mobileTrackRef = React.useRef<HTMLDivElement | null>(null);
-  const targetMobileProg = React.useRef(0);
-  const currentMobileProg = React.useRef(0);
-
   const walkthroughTrackRef = React.useRef<HTMLDivElement | null>(null);
   const slideTrackRef = React.useRef<HTMLDivElement | null>(null);
   const walkBarRef = React.useRef<HTMLDivElement | null>(null);
+
+  const [walkthroughNearView, setWalkthroughNearView] = React.useState(false);
+  const walkthroughNearRef = React.useRef(false);
+
   const targetWalkProg = React.useRef(0);
   const currentWalkProg = React.useRef(0);
-
   const reducedMotionRef = React.useRef(false);
 
-  // Sync active raw MP4 playback cleanly (playing only the active scene to keep frame rate silky)
+  const metricsRef = React.useRef({
+    vh: 800,
+    vw: 1280,
+    isMobile: false,
+    mobileTop: 0,
+    mobileScrollable: 1,
+    desktopTop: 0,
+    desktopScrollable: 1,
+    walkTop: 0,
+    walkScrollable: 1,
+    walkMaxShift: 0,
+  });
+
+  // Sync active raw MP4 playback cleanly (playing only the active hero scene, paused in Section 09)
+  const heroPausedForWalkthrough = activeNavIdx >= STORY_SCENES.length;
+
   React.useEffect(() => {
     desktopVideoRefs.current.forEach((vid, idx) => {
       if (!vid) return;
-      if (!reducedMotion && idx === desktopSceneIdx) {
+      if (!reducedMotion && !heroPausedForWalkthrough && idx === desktopSceneIdx) {
         vid.play().catch(() => {});
       } else {
         vid.pause();
       }
     });
-  }, [desktopSceneIdx, reducedMotion]);
+  }, [desktopSceneIdx, reducedMotion, heroPausedForWalkthrough]);
 
   React.useEffect(() => {
     mobileVideoRefs.current.forEach((vid, idx) => {
       if (!vid) return;
-      if (!reducedMotion && idx === mobileSceneIdx) {
+      if (!reducedMotion && !heroPausedForWalkthrough && idx === mobileSceneIdx) {
         vid.play().catch(() => {});
       } else {
         vid.pause();
       }
     });
-  }, [mobileSceneIdx, reducedMotion]);
+  }, [mobileSceneIdx, reducedMotion, heroPausedForWalkthrough]);
 
-  // GSAP + ScrollTrigger + Lenis smooth scroll choreography
+  // Play Section 09 walkthrough videos ONLY when near viewport & within visible cards
   React.useEffect(() => {
-    gsap.registerPlugin(ScrollTrigger);
+    portalVideoRefs.current.forEach((vid, idx) => {
+      if (!vid) return;
+      if (!reducedMotion && walkthroughNearView && Math.abs(idx - activeSlideIdx) <= 1) {
+        vid.play().catch(() => {});
+      } else {
+        vid.pause();
+      }
+    });
+  }, [walkthroughNearView, activeSlideIdx, reducedMotion]);
+
+  // Zero-reflow cached scroll choreography + on-demand horizontal track easing
+  React.useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const isReduced = mq.matches;
     setReducedMotion(isReduced);
     reducedMotionRef.current = isReduced;
 
-    let lenis: Lenis | null = null;
-    if (!isReduced) {
-      lenis = new Lenis({
-        duration: 1.15,
-        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-        smoothWheel: true,
-      });
-      lenisRef.current = lenis;
-      lenis.on("scroll", ScrollTrigger.update);
-    }
+    let rafId = 0;
+    let measureRaf = 0;
 
-    let uiTick = 0;
-
-    const tick = (time: number) => {
-      lenis?.raf(time * 1000);
-
-      const vh = window.innerHeight || 1;
-      const isMobile = window.innerWidth < 1024;
-      const frozen = reducedMotionRef.current;
-
-      if (isMobile) {
-        const mTrack = mobileTrackRef.current;
-        if (mTrack) {
-          const rect = mTrack.getBoundingClientRect();
-          const scrollable = Math.max(1, rect.height - vh);
-          targetMobileProg.current = Math.max(0, Math.min(1, -rect.top / scrollable));
-        }
-
-        if (frozen) {
-          currentMobileProg.current = targetMobileProg.current;
-        } else {
-          const diff = targetMobileProg.current - currentMobileProg.current;
-          currentMobileProg.current =
-            Math.abs(diff) > 0.0004
-              ? currentMobileProg.current + diff * 0.22
-              : targetMobileProg.current;
-        }
-
-        const totalFloat = currentMobileProg.current * STORY_SCENES.length;
-        const sIdx = Math.min(STORY_SCENES.length - 1, Math.max(0, Math.floor(totalFloat)));
-        setMobileSceneIdx((prev) => (prev !== sIdx ? sIdx : prev));
-      } else {
-        const dTrack = desktopTrackRef.current;
-        if (dTrack) {
-          const rect = dTrack.getBoundingClientRect();
-          const scrollable = Math.max(1, rect.height - vh);
-          targetDesktopProg.current = Math.max(0, Math.min(1, -rect.top / scrollable));
-        }
-
-        if (frozen) {
-          currentDesktopProg.current = targetDesktopProg.current;
-        } else {
-          const diff = targetDesktopProg.current - currentDesktopProg.current;
-          currentDesktopProg.current =
-            Math.abs(diff) > 0.0004
-              ? currentDesktopProg.current + diff * 0.22
-              : targetDesktopProg.current;
-        }
-
-        const totalFloat = currentDesktopProg.current * STORY_SCENES.length;
-        const dIdx = Math.min(STORY_SCENES.length - 1, Math.max(0, Math.floor(totalFloat)));
-        setDesktopSceneIdx((prev) => (prev !== dIdx ? dIdx : prev));
-
-        let navIdx = dIdx;
-        const walkElCheck = walkthroughTrackRef.current;
-        if (walkElCheck && walkElCheck.getBoundingClientRect().top <= vh * 0.45) {
-          navIdx = STORY_SCENES.length;
-        }
-        setActiveNavIdx((prev) => (prev !== navIdx ? navIdx : prev));
-      }
-
-      // Horizontal Portal Walkthrough Track
-      const walkEl = walkthroughTrackRef.current;
-      if (walkEl) {
-        const rect = walkEl.getBoundingClientRect();
-        const scrollable = Math.max(1, rect.height - vh);
-        targetWalkProg.current = Math.max(0, Math.min(1, -rect.top / scrollable));
-      }
-
-      if (frozen) {
-        currentWalkProg.current = targetWalkProg.current;
-      } else {
-        const walkDiff = targetWalkProg.current - currentWalkProg.current;
-        currentWalkProg.current =
-          Math.abs(walkDiff) > 0.0004
-            ? currentWalkProg.current + walkDiff * (isMobile ? 0.22 : 0.14)
-            : targetWalkProg.current;
-      }
-
+    const applyWalkFrame = (prog: number) => {
+      const m = metricsRef.current;
       if (slideTrackRef.current) {
-        const trackEl = slideTrackRef.current;
-        const maxShift = Math.max(0, trackEl.scrollWidth - window.innerWidth);
-        const shiftPx = currentWalkProg.current * maxShift;
-        trackEl.style.transform = `translate3d(-${shiftPx}px, 0, 0)`;
+        const shiftPx = prog * m.walkMaxShift;
+        slideTrackRef.current.style.transform = `translate3d(-${shiftPx.toFixed(1)}px, 0, 0)`;
       }
-
       if (walkBarRef.current) {
-        walkBarRef.current.style.width = `${Math.round(currentWalkProg.current * 100)}%`;
+        walkBarRef.current.style.transform = `scaleX(${prog.toFixed(4)})`;
       }
+      const slideIdx = Math.min(
+        PORTAL_SLIDES.length - 1,
+        Math.round(prog * (PORTAL_SLIDES.length - 1))
+      );
+      setActiveSlideIdx((prev) => (prev !== slideIdx ? slideIdx : prev));
+    };
 
-      uiTick++;
-      if (uiTick % 4 === 0) {
-        const slideIdx = Math.min(
-          PORTAL_SLIDES.length - 1,
-          Math.round(currentWalkProg.current * (PORTAL_SLIDES.length - 1))
-        );
-        setActiveSlideIdx((prev) => (prev !== slideIdx ? slideIdx : prev));
+    const stepWalk = () => {
+      rafId = 0;
+      const diff = targetWalkProg.current - currentWalkProg.current;
+      if (reducedMotionRef.current || Math.abs(diff) <= 0.0006) {
+        currentWalkProg.current = targetWalkProg.current;
+        applyWalkFrame(currentWalkProg.current);
+        return;
+      }
+      const factor = metricsRef.current.isMobile ? 0.24 : 0.16;
+      currentWalkProg.current += diff * factor;
+      applyWalkFrame(currentWalkProg.current);
+      rafId = window.requestAnimationFrame(stepWalk);
+    };
+
+    const scheduleWalkStep = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(stepWalk);
       }
     };
 
-    gsap.ticker.add(tick);
-    gsap.ticker.lagSmoothing(0);
+    const syncFromScroll = () => {
+      const m = metricsRef.current;
+      const y = window.scrollY;
+
+      if (m.isMobile) {
+        const prog = Math.max(0, Math.min(1, (y - m.mobileTop) / m.mobileScrollable));
+        const sIdx = Math.min(STORY_SCENES.length - 1, Math.max(0, Math.floor(prog * STORY_SCENES.length)));
+        setMobileSceneIdx((prev) => (prev !== sIdx ? sIdx : prev));
+        const navIdx = y >= m.walkTop - m.vh * 0.45 ? STORY_SCENES.length : sIdx;
+        setActiveNavIdx((prev) => (prev !== navIdx ? navIdx : prev));
+      } else {
+        const prog = Math.max(0, Math.min(1, (y - m.desktopTop) / m.desktopScrollable));
+        const dIdx = Math.min(STORY_SCENES.length - 1, Math.max(0, Math.floor(prog * STORY_SCENES.length)));
+        setDesktopSceneIdx((prev) => (prev !== dIdx ? dIdx : prev));
+        const navIdx = y >= m.walkTop - m.vh * 0.45 ? STORY_SCENES.length : dIdx;
+        setActiveNavIdx((prev) => (prev !== navIdx ? navIdx : prev));
+      }
+
+      const nearWalk = y + m.vh * 1.35 >= m.walkTop && y <= m.walkTop + m.walkScrollable + m.vh * 1.4;
+      if (walkthroughNearRef.current !== nearWalk) {
+        walkthroughNearRef.current = nearWalk;
+        setWalkthroughNearView(nearWalk);
+      }
+
+      const nextWalkTarget = Math.max(0, Math.min(1, (y - m.walkTop) / m.walkScrollable));
+      if (Math.abs(nextWalkTarget - targetWalkProg.current) > 0.0002) {
+        targetWalkProg.current = nextWalkTarget;
+        if (reducedMotionRef.current) {
+          currentWalkProg.current = nextWalkTarget;
+          applyWalkFrame(nextWalkTarget);
+        } else {
+          scheduleWalkStep();
+        }
+      }
+    };
+
+    const measureMetrics = () => {
+      const vh = window.innerHeight || 1;
+      const vw = window.innerWidth || 1280;
+      const y = window.scrollY;
+      const mEl = mobileTrackRef.current;
+      const dEl = desktopTrackRef.current;
+      const wEl = walkthroughTrackRef.current;
+      const sEl = slideTrackRef.current;
+
+      const mTop = mEl ? mEl.getBoundingClientRect().top + y : 0;
+      const mScroll = mEl ? Math.max(1, mEl.offsetHeight - vh) : 1;
+      const dTop = dEl ? dEl.getBoundingClientRect().top + y : 0;
+      const dScroll = dEl ? Math.max(1, dEl.offsetHeight - vh) : 1;
+      const wTop = wEl ? wEl.getBoundingClientRect().top + y : 0;
+      const wScroll = wEl ? Math.max(1, wEl.offsetHeight - vh) : 1;
+      const wMaxShift = sEl ? Math.max(0, sEl.scrollWidth - vw) : 0;
+
+      metricsRef.current = {
+        vh,
+        vw,
+        isMobile: vw < 1024,
+        mobileTop: mTop,
+        mobileScrollable: mScroll,
+        desktopTop: dTop,
+        desktopScrollable: dScroll,
+        walkTop: wTop,
+        walkScrollable: wScroll,
+        walkMaxShift: wMaxShift,
+      };
+      syncFromScroll();
+      applyWalkFrame(currentWalkProg.current);
+    };
+
+    const onResize = () => {
+      if (measureRaf) window.cancelAnimationFrame(measureRaf);
+      measureRaf = window.requestAnimationFrame(measureMetrics);
+    };
+
+    measureMetrics();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
+    if (ro) {
+      if (slideTrackRef.current) ro.observe(slideTrackRef.current);
+      if (walkthroughTrackRef.current) ro.observe(walkthroughTrackRef.current);
+    }
+
+    window.addEventListener("scroll", syncFromScroll, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
 
     const ctx = gsap.context(() => {
       if (!isReduced) {
         gsap.from(".lc-hero-enter", {
           y: 22,
           opacity: 0,
-          duration: 0.75,
+          duration: 0.65,
           stagger: 0.08,
           ease: "power3.out",
           clearProps: "transform",
@@ -369,24 +400,20 @@ export function ScrollStoryLanding({
 
     return () => {
       ctx.revert();
-      gsap.ticker.remove(tick);
-      if (lenis) {
-        lenis.destroy();
-        lenisRef.current = null;
-      }
+      window.removeEventListener("scroll", syncFromScroll);
+      window.removeEventListener("resize", onResize);
+      ro?.disconnect();
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (measureRaf) window.cancelAnimationFrame(measureRaf);
     };
   }, []);
 
   const scrollToEl = React.useCallback((targetEl: HTMLElement | null) => {
     if (!targetEl) return;
-    if (lenisRef.current && !reducedMotionRef.current) {
-      lenisRef.current.scrollTo(targetEl, { duration: 1.1 });
-    } else {
-      targetEl.scrollIntoView({
-        behavior: reducedMotionRef.current ? "auto" : "smooth",
-        block: "start",
-      });
-    }
+    targetEl.scrollIntoView({
+      behavior: reducedMotionRef.current ? "auto" : "smooth",
+      block: "start",
+    });
   }, []);
 
   const scrollToSection = React.useCallback(
@@ -402,14 +429,10 @@ export function ScrollStoryLanding({
       const scrollable = Math.max(1, track.offsetHeight - vh);
       const startTop = track.getBoundingClientRect().top + window.scrollY;
       const top = startTop + (idx / STORY_SCENES.length) * scrollable + 2;
-      if (lenisRef.current && !reducedMotionRef.current) {
-        lenisRef.current.scrollTo(top, { duration: 1.0 });
-      } else {
-        window.scrollTo({
-          top,
-          behavior: reducedMotionRef.current ? "auto" : "smooth",
-        });
-      }
+      window.scrollTo({
+        top,
+        behavior: reducedMotionRef.current ? "auto" : "smooth",
+      });
     },
     [scrollToEl]
   );
@@ -422,14 +445,10 @@ export function ScrollStoryLanding({
     const startTop = walkEl.getBoundingClientRect().top + window.scrollY;
     const fraction = slideIdx / (PORTAL_SLIDES.length - 1);
     const top = startTop + fraction * scrollable;
-    if (lenisRef.current && !reducedMotionRef.current) {
-      lenisRef.current.scrollTo(top, { duration: 1.0 });
-    } else {
-      window.scrollTo({
-        top,
-        behavior: reducedMotionRef.current ? "auto" : "smooth",
-      });
-    }
+    window.scrollTo({
+      top,
+      behavior: reducedMotionRef.current ? "auto" : "smooth",
+    });
   }, []);
 
   const activeMobileScene = STORY_SCENES[mobileSceneIdx] || STORY_SCENES[0];
@@ -534,6 +553,7 @@ export function ScrollStoryLanding({
         >
           <section className="sticky top-0 full-dvh w-full overflow-hidden bg-black">
             {STORY_SCENES.map((scene, idx) => {
+              if (Math.abs(idx - mobileSceneIdx) > 1) return null;
               const isCurrent = mobileSceneIdx === idx;
               return (
                 <video
@@ -545,9 +565,9 @@ export function ScrollStoryLanding({
                   muted
                   loop
                   playsInline
-                  autoPlay={!reducedMotion && idx === 0}
-                  preload={idx <= 1 ? "auto" : "metadata"}
-                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
+                  autoPlay={!reducedMotion && !heroPausedForWalkthrough && isCurrent}
+                  preload={isCurrent ? "auto" : "metadata"}
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
                     isCurrent ? "opacity-100 z-10" : "opacity-0 z-0 pointer-events-none"
                   }`}
                 />
@@ -555,7 +575,7 @@ export function ScrollStoryLanding({
             })}
 
             <div className="relative z-20 h-full w-full px-4 pt-20 pb-4 flex flex-col justify-end">
-              <div className="rounded-2xl bg-[#F5EFE6]/55 backdrop-blur-md px-4 py-3.5 border border-[#1A1A1A]/20 shadow-lg space-y-2.5">
+              <div className="rounded-2xl bg-[#F5EFE6]/82 px-4 py-3.5 border border-[#1A1A1A]/20 shadow-lg space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <StrokeText
@@ -565,8 +585,8 @@ export function ScrollStoryLanding({
                       fillColor="#1A1A1A"
                       strokeStyle="solid"
                       strokeWidth={1.1}
-                      drawDuration={0.95}
-                      fillDelay={0.1}
+                      drawDuration={0.7}
+                      fillDelay={0.08}
                       stagger={0.025}
                       ease="power2.out"
                       trigger="mount"
@@ -647,8 +667,9 @@ export function ScrollStoryLanding({
           className="hidden lg:block relative h-[760vh] w-full bg-[#EFE5D1]"
         >
           <section className="sticky top-0 h-screen w-full overflow-hidden flex items-center bg-black">
-            {/* Exact Raw MP4 Videos — sharp edge-to-edge, crossfading on scroll */}
+            {/* Exact Raw MP4 Videos — mount only active ± 1 scene to keep GPU memory & frame rate silky */}
             {STORY_SCENES.map((scene, idx) => {
+              if (Math.abs(idx - desktopSceneIdx) > 1) return null;
               const isCurrent = desktopSceneIdx === idx;
               return (
                 <video
@@ -660,9 +681,9 @@ export function ScrollStoryLanding({
                   muted
                   loop
                   playsInline
-                  autoPlay={!reducedMotion && idx === 0}
-                  preload={idx <= 1 || Math.abs(idx - desktopSceneIdx) <= 1 ? "auto" : "metadata"}
-                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
+                  autoPlay={!reducedMotion && !heroPausedForWalkthrough && isCurrent}
+                  preload={isCurrent || idx === desktopSceneIdx + 1 ? "auto" : "metadata"}
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
                     isCurrent ? "opacity-100 z-10" : "opacity-0 z-0 pointer-events-none"
                   }`}
                 />
@@ -677,7 +698,7 @@ export function ScrollStoryLanding({
                   onClick={() =>
                     scrollToSection(Math.min(STORY_SCENES.length, desktopSceneIdx + 1))
                   }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F5EFE6]/85 backdrop-blur-sm border border-[#1A1A1A]/15 text-[11px] font-mono text-[#1A1A1A] hover:bg-[#1A1A1A] hover:text-[#F5EFE6] transition-colors font-semibold shadow-sm shrink-0"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F5EFE6]/92 border border-[#1A1A1A]/15 text-[11px] font-mono text-[#1A1A1A] hover:bg-[#1A1A1A] hover:text-[#F5EFE6] transition-colors font-semibold shadow-sm shrink-0"
                 >
                   <span>
                     {desktopSceneIdx < STORY_SCENES.length - 1
@@ -688,7 +709,7 @@ export function ScrollStoryLanding({
                 </button>
 
                 {/* Stationary Bottom-Right Translucent Card */}
-                <div className="lc-hero-enter w-full max-w-[440px] rounded-2xl bg-[#F5EFE6]/45 backdrop-blur-md border border-[#1A1A1A]/20 p-6 xl:p-7 shadow-2xl">
+                <div className="lc-hero-enter w-full max-w-[440px] rounded-2xl bg-[#F5EFE6]/78 border border-[#1A1A1A]/20 p-6 xl:p-7 shadow-2xl">
                   <div className="mb-3">
                     <StrokeText
                       key={`desk-stroke-${activeDesktopScene.id}`}
@@ -698,9 +719,9 @@ export function ScrollStoryLanding({
                       strokeStyle="solid"
                       strokeWidth={1.3}
                       dashLength={10}
-                      drawDuration={1.1}
-                      fillDelay={0.12}
-                      stagger={0.03}
+                      drawDuration={0.75}
+                      fillDelay={0.08}
+                      stagger={0.025}
                       ease="power2.out"
                       trigger="mount"
                       fillMode="wipe"
@@ -719,14 +740,14 @@ export function ScrollStoryLanding({
                     as="p"
                     playOnMount
                     effect="float"
-                    splitBy="chars"
+                    splitBy="words"
                     direction="up"
                     order="start"
-                    animationDuration={0.75}
-                    ease="back.out(1.4)"
-                    stagger={0.012}
-                    distance={60}
-                    stretch={1.55}
+                    animationDuration={0.5}
+                    ease="back.out(1.3)"
+                    stagger={0.025}
+                    distance={36}
+                    stretch={1.25}
                     containerClassName="!mt-0 !mb-5"
                     textClassName="text-[15px] xl:text-[17px] font-bold text-[#1A1A1A] leading-snug text-left"
                   >
@@ -805,12 +826,18 @@ export function ScrollStoryLanding({
                     >
                       <div className="relative rounded-3xl lg:rounded-[2rem] overflow-hidden bg-black border border-[#1A1A1A]/10 shadow-xl shadow-[#3D2B1F]/15 slide-card-h lg:h-[52vh] w-full">
                         <video
+                          ref={(el) => {
+                            portalVideoRefs.current[sIdx] = el;
+                          }}
                           src={slide.videoSrc}
-                          autoPlay={!reducedMotion}
                           loop
                           muted
                           playsInline
-                          preload="metadata"
+                          preload={
+                            walkthroughNearView && Math.abs(sIdx - activeSlideIdx) <= 1
+                              ? "metadata"
+                              : "none"
+                          }
                           className="w-full h-full object-cover object-center"
                         />
 
@@ -818,7 +845,7 @@ export function ScrollStoryLanding({
                           {slide.label}
                         </div>
 
-                        <div className="absolute bottom-3.5 left-3.5 right-3.5 sm:bottom-4 sm:left-4 sm:right-4 rounded-2xl bg-[#1A1A1A]/75 backdrop-blur-sm p-4 sm:p-5 text-white space-y-2">
+                        <div className="absolute bottom-3.5 left-3.5 right-3.5 sm:bottom-4 sm:left-4 sm:right-4 rounded-2xl bg-[#1A1A1A]/85 p-4 sm:p-5 text-white space-y-2">
                           <h3 className="text-lg sm:text-xl font-display font-extrabold">
                             {slide.title}
                           </h3>
@@ -937,8 +964,8 @@ export function ScrollStoryLanding({
                 <div className="flex-1 sm:w-44 h-[2px] bg-[#1A1A1A]/15 rounded-full overflow-hidden">
                   <div
                     ref={walkBarRef}
-                    className="h-full bg-[#1A1A1A]"
-                    style={{ width: "0%" }}
+                    className="h-full w-full bg-[#1A1A1A] origin-left will-change-transform"
+                    style={{ transform: "scaleX(0)" }}
                   />
                 </div>
               </div>
