@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getRazorpayClient, isRazorpayAuthError } from "@/lib/razorpay";
+import {
+  getRazorpayClient,
+  getRazorpayCredentials,
+  isRazorpayAuthError,
+} from "@/lib/razorpay";
 import { csrfForbiddenResponse, verifyCsrfOrigin } from "@/lib/security";
 
 const createOrderSchema = z.object({
@@ -45,8 +49,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const creds = getRazorpayCredentials();
   const client = getRazorpayClient();
-  if (!client) {
+  if (!creds || !client) {
     return NextResponse.json(
       { error: "Razorpay credentials are missing or invalid." },
       { status: 401 }
@@ -67,6 +72,7 @@ export async function POST(req: NextRequest) {
         amount: Number(order.amount),
         currency: order.currency,
         receipt: order.receipt,
+        key_id: creds.keyId,
       },
       { status: 200 }
     );

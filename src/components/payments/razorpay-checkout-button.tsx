@@ -139,12 +139,6 @@ export function RazorpayCheckoutButton({
       return;
     }
 
-    const publicKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim();
-    if (!publicKey) {
-      reportError("Razorpay public key (NEXT_PUBLIC_RAZORPAY_KEY_ID) is not configured.");
-      return;
-    }
-
     setBusy(true);
     try {
       const scriptReady = await loadRazorpayCheckoutScript();
@@ -171,8 +165,17 @@ export function RazorpayCheckoutButton({
         return;
       }
 
+      const checkoutKey =
+        (typeof orderJson.key_id === "string" && orderJson.key_id.trim()) ||
+        process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim();
+      if (!checkoutKey) {
+        reportError("Razorpay public key (RAZORPAY_KEY_ID) is not configured.");
+        setBusy(false);
+        return;
+      }
+
       const rzp = new window.Razorpay({
-        key: publicKey,
+        key: checkoutKey,
         amount: orderJson.amount,
         currency: orderJson.currency,
         name,
@@ -246,7 +249,7 @@ export function RazorpayCheckoutButton({
         <span>{busy ? busyLabel : buttonLabel}</span>
       </button>
 
-      {localError ? (
+      {!onPaymentError && localError ? (
         <p
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
