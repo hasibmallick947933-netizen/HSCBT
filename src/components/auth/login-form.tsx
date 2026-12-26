@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { PotionActionButton } from "@/components/ui/potion-action-button";
+import { postJsonWithRetry } from "@/lib/safe-fetch";
 
 type PortalTab = "ALL" | "COACHING_CENTRE" | "PRIVATE_TUTOR" | "STUDENT";
 
@@ -123,23 +124,16 @@ export function LoginForm({
 
     setSubmitting(true);
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: username.trim(),
-          password,
-          ...(portalTab !== "ALL" ? { portal: portalTab } : {}),
-        }),
-      });
+      const cleanedInput = username.trim();
+      const normalizedUsername = cleanedInput.includes("@")
+        ? cleanedInput
+        : cleanedInput.replace(/\s+/g, "");
 
-      const raw = await res.text();
-      let data: Record<string, unknown> | null = null;
-      try {
-        data = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-      } catch {
-        data = null;
-      }
+      const { res, data } = await postJsonWithRetry("/api/auth/login", {
+        username: normalizedUsername,
+        password,
+        ...(portalTab !== "ALL" ? { portal: portalTab } : {}),
+      });
 
       if (!res.ok) {
         const apiError =
@@ -160,7 +154,7 @@ export function LoginForm({
       window.location.assign(target);
     } catch {
       setErrorMsg(
-        "Unable to reach the authentication server. Confirm the server is running and try again."
+        "Unable to reach the authentication server. Confirm your internet/server connection and try again."
       );
       setSubmitting(false);
     }

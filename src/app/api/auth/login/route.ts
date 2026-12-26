@@ -44,7 +44,10 @@ export async function POST(req: NextRequest) {
     }
 
     await connectDB();
-    const rawId = parsed.data.username.trim();
+    const trimmedInput = parsed.data.username.trim();
+    const rawId = trimmedInput.includes("@")
+      ? trimmedInput
+      : trimmedInput.replace(/\s+/g, "");
     const identifier = rawId.toLowerCase();
     const upperId = rawId.toUpperCase();
     const portal = parsed.data.portal;

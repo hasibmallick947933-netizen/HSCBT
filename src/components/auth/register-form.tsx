@@ -26,6 +26,7 @@ import {
   RazorpayCheckoutButton,
   type RazorpaySuccessResponse,
 } from "@/components/payments/razorpay-checkout-button";
+import { postJsonWithRetry } from "@/lib/safe-fetch";
 import { formatDateTimeIST } from "@/lib/utils";
 
 const SUGGESTED_CLASSES = [
@@ -163,30 +164,19 @@ export function RegisterForm({
 
     setSubmitting(true);
     try {
-      const res = await fetch("/api/public/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: orgType,
-          name: name.trim(),
-          ownerName: ownerName.trim() || name.trim(),
-          email: email.trim(),
-          phone: phone.trim(),
-          address: address.trim(),
-          teachingExperience: teachingExperience.trim() || undefined,
-          classesTaught,
-          subjectsTaught,
-          currentStudentCount: Number(currentStudentCount),
-          maxStudentCapacity: Number(maxStudentCapacity),
-        }),
+      const { res, data: json } = await postJsonWithRetry("/api/public/register", {
+        type: orgType,
+        name: name.trim(),
+        ownerName: ownerName.trim() || name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        teachingExperience: teachingExperience.trim() || undefined,
+        classesTaught,
+        subjectsTaught,
+        currentStudentCount: Number(currentStudentCount),
+        maxStudentCapacity: Number(maxStudentCapacity),
       });
-      const raw = await res.text();
-      let json: Record<string, unknown> | null = null;
-      try {
-        json = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-      } catch {
-        json = null;
-      }
 
       if (!res.ok) {
         const apiError =
