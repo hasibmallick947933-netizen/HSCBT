@@ -133,20 +133,35 @@ export function LoginForm({
         }),
       });
 
-      const data = await res.json();
+      const raw = await res.text();
+      let data: Record<string, unknown> | null = null;
+      try {
+        data = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+      } catch {
+        data = null;
+      }
+
       if (!res.ok) {
-        setErrorMsg(data.error || "Sign in failed.");
+        const apiError =
+          data && typeof data.error === "string"
+            ? data.error
+            : `Sign in failed (HTTP ${res.status}). Please retry.`;
+        setErrorMsg(apiError);
         setSubmitting(false);
         return;
       }
 
+      const redirectTo =
+        data && typeof data.redirectTo === "string" ? data.redirectTo : "/";
       const target =
         nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
           ? nextPath
-          : data.redirectTo || "/";
+          : redirectTo;
       window.location.assign(target);
     } catch {
-      setErrorMsg("Network error connecting to authentication server.");
+      setErrorMsg(
+        "Unable to reach the authentication server. Confirm the server is running and try again."
+      );
       setSubmitting(false);
     }
   };

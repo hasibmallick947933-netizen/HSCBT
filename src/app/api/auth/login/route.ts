@@ -189,19 +189,21 @@ export async function POST(req: NextRequest) {
       portal === "COACHING_CENTRE" &&
       !(user.role === "ORG_ADMIN" && organizationType === "COACHING_CENTRE")
     ) {
-      return NextResponse.json(
-        { error: "Please sign in with a Coaching Centre email or Admin ID." },
-        { status: 403 }
-      );
+      const hint =
+        user.role === "ORG_ADMIN" && organizationType === "PRIVATE_TUTOR"
+          ? "This is a Private Teacher account. Switch to the Private Teacher tab above to sign in."
+          : "Please sign in with a Coaching Centre email or Admin ID.";
+      return NextResponse.json({ error: hint }, { status: 403 });
     }
     if (
       portal === "PRIVATE_TUTOR" &&
       !(user.role === "ORG_ADMIN" && organizationType === "PRIVATE_TUTOR")
     ) {
-      return NextResponse.json(
-        { error: "Please sign in with a Private Tuition Teacher email or Admin ID." },
-        { status: 403 }
-      );
+      const hint =
+        user.role === "ORG_ADMIN" && organizationType === "COACHING_CENTRE"
+          ? "This is a Coaching Centre account. Switch to the Coaching Center tab above to sign in."
+          : "Please sign in with a Private Tuition Teacher email or Admin ID.";
+      return NextResponse.json({ error: hint }, { status: 403 });
     }
     if (portal === "OWNER" && user.role !== "PLATFORM_OWNER") {
       return NextResponse.json(
