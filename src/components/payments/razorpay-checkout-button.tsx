@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { CreditCard, Loader2 } from "lucide-react";
+import { postJsonWithRetry } from "@/lib/safe-fetch";
 
 export interface RazorpaySuccessResponse {
   razorpay_order_id: string;
@@ -148,19 +149,18 @@ export function RazorpayCheckoutButton({
         return;
       }
 
-      const orderRes = await fetch("/api/create-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: Math.round(amountPaise),
-          currency,
-          receipt,
-          notes,
-        }),
+      const { res: orderRes, data: orderJson } = await postJsonWithRetry("/api/create-order", {
+        amount: Math.round(amountPaise),
+        currency,
+        receipt,
+        notes,
       });
-      const orderJson = await orderRes.json();
-      if (!orderRes.ok || !orderJson.order_id) {
-        reportError(orderJson.error || "Unable to create Razorpay order.");
+      if (!orderRes.ok || !orderJson || !orderJson.order_id) {
+        const msg =
+          orderJson && typeof orderJson.error === "string"
+            ? orderJson.error
+            : `Unable to create Razorpay order (HTTP ${orderRes.status}).`;
+        reportError(msg);
         setBusy(false);
         return;
       }
@@ -176,11 +176,11 @@ export function RazorpayCheckoutButton({
 
       const rzp = new window.Razorpay({
         key: checkoutKey,
-        amount: orderJson.amount,
-        currency: orderJson.currency,
+        amount: Number(orderJson.amount),
+        currency: String(orderJson.currency || currency),
         name,
         description,
-        order_id: orderJson.order_id,
+        order_id: String(orderJson.order_id),
         prefill,
         notes,
         theme: { color: "#194350" },
@@ -192,20 +192,20 @@ export function RazorpayCheckoutButton({
         },
         handler: async (response: RazorpaySuccessResponse) => {
           try {
-            const verifyRes = await fetch("/api/verify-payment", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
+            const { res: verifyRes, data: verifyJson } = await postJsonWithRetry(
+              "/api/verify-payment",
+              {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
-              }),
-            });
-            const verifyJson = await verifyRes.json();
-            if (!verifyRes.ok || !verifyJson.verified) {
-              reportError(
-                verifyJson.error || "Payment signature verification failed. Payment not confirmed."
-              );
+              }
+            );
+            if (!verifyRes.ok || !verifyJson || !verifyJson.verified) {
+              const msg =
+                verifyJson && typeof verifyJson.error === "string"
+                  ? verifyJson.error
+                  : `Payment verification failed (HTTP ${verifyRes.status}). Payment not confirmed.`;
+              reportError(msg);
               return;
             }
             await onPaymentSuccess(response);
@@ -227,8 +227,9 @@ export function RazorpayCheckoutButton({
       });
 
       rzp.open();
-    } catch {
-      reportError("Unable to initialize Razorpay Checkout.");
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
+      reportError(`Unable to initialize Razorpay Checkout${detail}.`);
       setBusy(false);
     }
   };
