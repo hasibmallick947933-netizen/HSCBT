@@ -5,9 +5,9 @@ import { Organization, PaymentRecord } from "@/models";
 import { paymentGateway } from "@/lib/payment-gateway";
 import {
   addDays,
-  MONTHLY_SUBSCRIPTION_INR,
-  SUBSCRIPTION_PERIOD_DAYS,
+  getSubscriptionTier,
 } from "@/lib/subscription";
+import { getRazorpayClient } from "@/lib/razorpay";
 import {
   csrfForbiddenResponse,
   getClientIp,
@@ -18,12 +18,14 @@ import { recordAuditLog } from "@/lib/audit";
 const paySubscriptionSchema = z.union([
   z.object({
     organizationId: z.string().min(1),
+    planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
     razorpay_order_id: z.string().trim().min(1),
     razorpay_payment_id: z.string().trim().min(1),
     razorpay_signature: z.string().trim().min(1),
   }),
   z.object({
     organizationId: z.string().min(1),
+    planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
     orderId: z.string().min(4),
     paymentId: z.string().trim().min(6).max(120),
     checkoutSignature: z.string().min(16),
@@ -70,11 +72,16 @@ export async function POST(req: NextRequest) {
 
     const orderId = "razorpay_order_id" in d ? d.razorpay_order_id : d.orderId;
     const paymentId = "razorpay_payment_id" in d ? d.razorpay_payment_id : d.paymentId;
+    const tier = getSubscriptionTier(
+      d.planId ?? org.subscriptionPlan,
+      org.maxStudentCapacity
+    );
 
     const verification = await paymentGateway.verifyPayment({
       organizationId: String(org._id),
       orderId,
       paymentId,
+      amountInr: org.subscriptionAmountInr || tier.amountInr,
       checkoutSignature: "checkoutSignature" in d ? d.checkoutSignature : undefined,
       razorpaySignature: "razorpay_signature" in d ? d.razorpay_signature : undefined,
     });
@@ -86,14 +93,35 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if ("razorpay_order_id" in d) {
+      const rzp = getRazorpayClient();
+      if (rzp) {
+        try {
+          const order = await rzp.orders.fetch(orderId);
+          if (order && Number(order.amount) < tier.amountInr * 100) {
+            return NextResponse.json(
+              { error: "Paid amount does not match selected subscription plan." },
+              { status: 400 }
+            );
+          }
+        } catch {
+          // Allow verification if local env lacks the live Razorpay secret
+        }
+      }
+    }
+
     const now = new Date();
-    const expiry = addDays(now, SUBSCRIPTION_PERIOD_DAYS);
+    const expiry = addDays(now, tier.durationDays);
 
     org.paymentStatus = "PAID";
     org.subscriptionStatus =
       org.status === "ACTIVE" ? "ACTIVE" : "PENDING_APPROVAL";
-    org.subscriptionAmountInr = MONTHLY_SUBSCRIPTION_INR;
-    org.subscriptionPlan = "MONTHLY_1000";
+    org.subscriptionAmountInr = tier.amountInr;
+    org.subscriptionPlan = tier.id;
+    org.planPlaceholder = tier.name;
+    if (d.planId) {
+      org.maxStudentCapacity = tier.maxStudents;
+    }
     org.subscriptionStartDate = now;
     org.subscriptionExpiryDate = expiry;
     org.paymentReference = verification.transactionReference;
@@ -101,10 +129,11 @@ export async function POST(req: NextRequest) {
 
     await PaymentRecord.create({
       organizationId: org._id,
-      planName: `Monthly SaaS Plan (₹${MONTHLY_SUBSCRIPTION_INR}/month)`,
-      amountInr: MONTHLY_SUBSCRIPTION_INR,
+      planName: tier.name,
+      amountInr: tier.amountInr,
       currency: "INR",
-      billingCycle: "MONTHLY",
+      billingCycle:
+        tier.durationMonths === 1 ? "MONTHLY" : `${tier.durationMonths}_MONTHS`,
       assignedCapacity: org.maxStudentCapacity,
       status: "PAID",
       periodStart: now,
@@ -113,8 +142,8 @@ export async function POST(req: NextRequest) {
       gatewayOrderId: orderId,
       gatewayPaymentId: verification.transactionReference,
       paymentReference: verification.transactionReference,
-      paymentMethodPlaceholder: `${verification.provider} · ₹${MONTHLY_SUBSCRIPTION_INR}/month`,
-      notes: "Initial ₹1,000 monthly subscription completed upon registration.",
+      paymentMethodPlaceholder: `${verification.provider} · ₹${tier.amountInr} (${tier.durationMonths} mo)`,
+      notes: `Initial ${tier.name} completed upon registration.`,
     });
 
     await recordAuditLog({
@@ -123,7 +152,7 @@ export async function POST(req: NextRequest) {
       action: "SUBSCRIPTION_PAYMENT_COMPLETED",
       targetType: "Organization",
       targetId: String(org._id),
-      details: `Amount=₹${MONTHLY_SUBSCRIPTION_INR}, Ref=${verification.transactionReference}, Awaiting Platform Owner Approval`,
+      details: `Plan=${tier.id}, Amount=₹${tier.amountInr}, Duration=${tier.durationDays}d, Ref=${verification.transactionReference}, Awaiting Platform Owner Approval`,
       ipAddress: getClientIp(req),
     });
 
@@ -137,7 +166,9 @@ export async function POST(req: NextRequest) {
         status: org.status,
         paymentStatus: org.paymentStatus,
         subscriptionStatus: org.subscriptionStatus,
-        subscriptionAmountInr: MONTHLY_SUBSCRIPTION_INR,
+        subscriptionPlan: tier.id,
+        subscriptionAmountInr: tier.amountInr,
+        maxStudentCapacity: org.maxStudentCapacity,
         subscriptionStartDate: now.toISOString(),
         subscriptionExpiryDate: expiry.toISOString(),
         paymentReference: verification.transactionReference,

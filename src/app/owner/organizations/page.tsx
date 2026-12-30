@@ -937,7 +937,8 @@ export default function OwnerOrganizationsPage() {
               <div>
                 <span className="text-slate-500">Subscription Status</span>
                 <p className="font-semibold">
-                  {inspectOrg.subscription?.effectiveStatus ?? inspectOrg.subscriptionStatus} (₹1,000/month)
+                  {inspectOrg.subscription?.effectiveStatus ?? inspectOrg.subscriptionStatus} (
+                  {inspectOrg.planPlaceholder || "₹1,000/month"})
                 </p>
               </div>
               {inspectOrg.subscriptionExpiryDate ? (

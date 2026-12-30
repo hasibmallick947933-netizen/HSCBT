@@ -47,7 +47,7 @@ const STORY_SCENES: StoryScene[] = [
     videoSrc: "/media/scene-1.mp4",
     title: "Multi-Tenant Exam\nPlatform",
     description:
-      "Online test with live proctoring, OCR authoring with easy login in ₹1,000/month.",
+      "Online test with live proctoring, OCR authoring with easy login starting at ₹1,000/month.",
     ctaLabel: "Register or Login as a Tutor",
     ctaHref: "/tutor",
   },
@@ -131,9 +131,9 @@ const PORTAL_SLIDES: PortalSlide[] = [
     step: "02",
     label: "Coaching & Tutor",
     subtitle: "",
-    title: "₹1,000 Monthly Portal",
+    title: "Plans From ₹1,000",
     description:
-      "Coaching centres & private tuition teachers can join for ₹1,000/month.",
+      "₹1,000/mo (50 students) or 100-student plans at ₹1,500/mo, ₹2,399/2 mos & ₹3,000/3 mos.",
     videoSrc: "/media/teachers-organization.mp4",
     primaryLabel: "Register or Login as a Tutor",
     primaryHref: "/tutor",
@@ -502,7 +502,7 @@ export function ScrollStoryLanding({
               >
                 <span>Register or Login</span>
                 <span className="text-[#D4B882] font-mono text-[10px] sm:text-[11px]">
-                  ₹1,000
+                  From ₹1,000
                 </span>
               </Link>
             </MagneticButton>
@@ -530,7 +530,7 @@ export function ScrollStoryLanding({
               onClick={() => setMobileMenuOpen(false)}
               className="font-semibold text-[#1A1A1A] py-1.5 border-b border-[#1A1A1A]/10"
             >
-              Register or Login as a Tutor (₹1,000/mo)
+              Register or Login as a Tutor (From ₹1,000)
             </Link>
             <Link
               href="/login?portal=student"
@@ -802,7 +802,7 @@ export function ScrollStoryLanding({
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-[11px] font-semibold bg-[#1A1A1A] text-[#F5EFE6] hover:bg-[#3D2B1F] transition-colors"
                   >
                     <Building2 className="w-3 h-3 text-[#D4B882]" aria-hidden="true" />
-                    <span>Register or Login as a Tutor &bull; ₹1,000/mo</span>
+                    <span>Register or Login as a Tutor &bull; From ₹1,000</span>
                   </Link>
                 </MagneticButton>
               </div>
@@ -903,7 +903,7 @@ export function ScrollStoryLanding({
                         className="h-14 sm:h-16 w-auto object-contain"
                       />
                       <h3 className="text-xl sm:text-3xl font-display font-bold text-[#1A1A1A] leading-tight">
-                        Launch for{" "}
+                        Launch from{" "}
                         <span className="italic text-[#3D2B1F]">₹1,000/month</span>
                       </h3>
                       <ScrollFloat

@@ -84,10 +84,10 @@ export default function OwnerPaymentsPage() {
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold text-navy-900">
           <CreditCard className="h-6 w-6 text-blue-600" aria-hidden="true" />
-          Subscriptions &amp; Payment History (₹1,000 / Month)
+          Subscriptions &amp; Payment History
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Monitor ₹1,000/month SaaS subscriptions, start/expiry dates, student capacities, and modular gateway payment records.
+          Monitor SaaS plans (₹1,000–₹3,000), start/expiry dates, student capacities, and Razorpay payment records.
         </p>
       </div>
 
@@ -107,7 +107,7 @@ export default function OwnerPaymentsPage() {
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
                   <th scope="col" className="px-4 py-3">Organization</th>
-                  <th scope="col" className="px-4 py-3">Plan (₹1,000/mo)</th>
+                  <th scope="col" className="px-4 py-3">Plan &amp; Fee</th>
                   <th scope="col" className="px-4 py-3">Capacity</th>
                   <th scope="col" className="px-4 py-3">Payment / Sub Status</th>
                   <th scope="col" className="px-4 py-3">Expiry / Ref</th>
@@ -126,7 +126,7 @@ export default function OwnerPaymentsPage() {
                     <td className="px-4 py-3">
                       {o.planPlaceholder}
                       <div className="text-[11px] text-slate-500">
-                        ₹{o.subscriptionAmountInr ?? 1000}/mo
+                        ₹{(o.subscriptionAmountInr ?? 1000).toLocaleString("en-IN")}
                       </div>
                     </td>
                     <td className="px-4 py-3 font-semibold">{o.maxStudentCapacity}</td>

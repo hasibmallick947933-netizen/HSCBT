@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireTenantSession } from "@/lib/tenant";
-import { Organization, PaymentRecord } from "@/models";
+import { Organization, PaymentRecord, Student } from "@/models";
 import { paymentGateway } from "@/lib/payment-gateway";
 import {
   addDays,
   computeSubscriptionSnapshot,
-  MONTHLY_SUBSCRIPTION_INR,
-  SUBSCRIPTION_PERIOD_DAYS,
+  getSubscriptionTier,
+  SUBSCRIPTION_TIERS,
 } from "@/lib/subscription";
+import { getRazorpayClient } from "@/lib/razorpay";
 import {
   csrfForbiddenResponse,
   getClientIp,
@@ -21,28 +22,32 @@ export async function GET() {
   if ("error" in guard) return guard.error;
   const { ctx } = guard;
 
-  const [org, payments] = await Promise.all([
+  const [org, payments, activeStudentCount] = await Promise.all([
     Organization.findById(ctx.organizationId).lean(),
     PaymentRecord.find({ organizationId: ctx.organizationId })
       .sort({ recordedAt: -1 })
       .limit(20)
       .lean(),
+    Student.countDocuments({ organizationId: ctx.organizationId, isActive: true }),
   ]);
 
   if (!org) {
     return NextResponse.json({ error: "Organization not found." }, { status: 404 });
   }
 
+  const activeTier = getSubscriptionTier(org.subscriptionPlan, org.maxStudentCapacity);
   const checkoutOrder = await paymentGateway.createOrder({
     organizationId: ctx.organizationId,
     organizationName: org.name,
     email: org.email,
-    amountInr: MONTHLY_SUBSCRIPTION_INR,
+    amountInr: activeTier.amountInr,
     purpose: "MONTHLY_RENEWAL",
   });
 
   return NextResponse.json({
     subscription: computeSubscriptionSnapshot(org),
+    tiers: SUBSCRIPTION_TIERS,
+    activeStudentCount,
     checkoutOrder,
     payments,
   });
@@ -50,11 +55,13 @@ export async function GET() {
 
 const renewSchema = z.union([
   z.object({
+    planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
     razorpay_order_id: z.string().trim().min(1),
     razorpay_payment_id: z.string().trim().min(1),
     razorpay_signature: z.string().trim().min(1),
   }),
   z.object({
+    planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
     orderId: z.string().min(4),
     paymentId: z.string().trim().min(6).max(120),
     checkoutSignature: z.string().min(16),
@@ -81,10 +88,34 @@ export async function POST(req: NextRequest) {
     const orderId = "razorpay_order_id" in d ? d.razorpay_order_id : d.orderId;
     const paymentId = "razorpay_payment_id" in d ? d.razorpay_payment_id : d.paymentId;
 
+    const org = await Organization.findById(ctx.organizationId);
+    if (!org) {
+      return NextResponse.json({ error: "Organization not found." }, { status: 404 });
+    }
+
+    const tier = getSubscriptionTier(
+      d.planId ?? org.subscriptionPlan,
+      org.maxStudentCapacity
+    );
+
+    const activeStudents = await Student.countDocuments({
+      organizationId: ctx.organizationId,
+      isActive: true,
+    });
+    if (d.planId && activeStudents > tier.maxStudents) {
+      return NextResponse.json(
+        {
+          error: `You currently have ${activeStudents} active students. Select a 100-student plan.`,
+        },
+        { status: 400 }
+      );
+    }
+
     const verification = await paymentGateway.verifyPayment({
       organizationId: ctx.organizationId,
       orderId,
       paymentId,
+      amountInr: org.subscriptionAmountInr || tier.amountInr,
       checkoutSignature: "checkoutSignature" in d ? d.checkoutSignature : undefined,
       razorpaySignature: "razorpay_signature" in d ? d.razorpay_signature : undefined,
     });
@@ -96,9 +127,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const org = await Organization.findById(ctx.organizationId);
-    if (!org) {
-      return NextResponse.json({ error: "Organization not found." }, { status: 404 });
+    if ("razorpay_order_id" in d) {
+      const rzp = getRazorpayClient();
+      if (rzp) {
+        try {
+          const order = await rzp.orders.fetch(orderId);
+          if (order && Number(order.amount) < tier.amountInr * 100) {
+            return NextResponse.json(
+              { error: "Paid amount does not match selected renewal plan." },
+              { status: 400 }
+            );
+          }
+        } catch {
+          // Allow verification if local env lacks live Razorpay secret
+        }
+      }
     }
 
     const now = new Date();
@@ -106,7 +149,7 @@ export async function POST(req: NextRequest) {
       org.subscriptionExpiryDate && org.subscriptionExpiryDate > now
         ? org.subscriptionExpiryDate
         : now;
-    const newExpiry = addDays(baseDate, SUBSCRIPTION_PERIOD_DAYS);
+    const newExpiry = addDays(baseDate, tier.durationDays);
 
     if (!org.subscriptionStartDate || org.subscriptionStatus === "EXPIRED") {
       org.subscriptionStartDate = now;
@@ -114,16 +157,22 @@ export async function POST(req: NextRequest) {
     org.subscriptionExpiryDate = newExpiry;
     org.subscriptionStatus = "ACTIVE";
     org.paymentStatus = "PAID";
-    org.subscriptionAmountInr = MONTHLY_SUBSCRIPTION_INR;
+    org.subscriptionPlan = tier.id;
+    org.subscriptionAmountInr = tier.amountInr;
+    org.planPlaceholder = tier.name;
+    if (d.planId) {
+      org.maxStudentCapacity = tier.maxStudents;
+    }
     org.paymentReference = verification.transactionReference;
     await org.save();
 
     await PaymentRecord.create({
       organizationId: org._id,
-      planName: `Monthly SaaS Renewal (₹${MONTHLY_SUBSCRIPTION_INR}/month)`,
-      amountInr: MONTHLY_SUBSCRIPTION_INR,
+      planName: tier.name,
+      amountInr: tier.amountInr,
       currency: "INR",
-      billingCycle: "MONTHLY",
+      billingCycle:
+        tier.durationMonths === 1 ? "MONTHLY" : `${tier.durationMonths}_MONTHS`,
       assignedCapacity: org.maxStudentCapacity,
       status: "PAID",
       periodStart: now,
@@ -132,8 +181,8 @@ export async function POST(req: NextRequest) {
       gatewayOrderId: orderId,
       gatewayPaymentId: verification.transactionReference,
       paymentReference: verification.transactionReference,
-      paymentMethodPlaceholder: `${verification.provider} · Monthly Renewal`,
-      notes: "Organization monthly subscription renewed.",
+      paymentMethodPlaceholder: `${verification.provider} · ₹${tier.amountInr} (${tier.durationMonths} mo)`,
+      notes: `Organization subscription renewed (${tier.name}).`,
       recordedBy: ctx.session.userId,
     });
 
@@ -144,7 +193,7 @@ export async function POST(req: NextRequest) {
       action: "SUBSCRIPTION_RENEWED",
       targetType: "Organization",
       targetId: String(org._id),
-      details: `Renewed for 30 days until ${newExpiry.toISOString()}, Ref=${verification.transactionReference}`,
+      details: `Plan=${tier.id} (₹${tier.amountInr}), Renewed for ${tier.durationDays} days until ${newExpiry.toISOString()}, Ref=${verification.transactionReference}`,
       ipAddress: getClientIp(req),
     });
 

@@ -3,11 +3,95 @@ import type { OrgPaymentStatus, SubscriptionStatus } from "@/models/Organization
 export const MONTHLY_SUBSCRIPTION_INR = 1000;
 export const SUBSCRIPTION_PERIOD_DAYS = 30;
 
+export type SubscriptionPlanId = "M1_50" | "M1_100" | "M2_100" | "M3_100";
+
+export interface SubscriptionTier {
+  id: SubscriptionPlanId;
+  name: string;
+  shortLabel: string;
+  amountInr: number;
+  durationMonths: number;
+  durationDays: number;
+  maxStudents: number;
+  badge?: string;
+}
+
+export const DEFAULT_SUBSCRIPTION_TIER_ID: SubscriptionPlanId = "M1_50";
+
+export const SUBSCRIPTION_TIERS: readonly SubscriptionTier[] = [
+  {
+    id: "M1_50",
+    name: "Starter Plan — 1 Month (Up to 50 Students)",
+    shortLabel: "1 Month · Up to 50 students",
+    amountInr: 1000,
+    durationMonths: 1,
+    durationDays: 30,
+    maxStudents: 50,
+  },
+  {
+    id: "M1_100",
+    name: "Standard Plan — 1 Month (Up to 100 Students)",
+    shortLabel: "1 Month · Up to 100 students",
+    amountInr: 1500,
+    durationMonths: 1,
+    durationDays: 30,
+    maxStudents: 100,
+  },
+  {
+    id: "M2_100",
+    name: "Pro Plan — 2 Months (Up to 100 Students)",
+    shortLabel: "2 Months · Up to 100 students",
+    amountInr: 2399,
+    durationMonths: 2,
+    durationDays: 60,
+    maxStudents: 100,
+    badge: "Save ₹601",
+  },
+  {
+    id: "M3_100",
+    name: "Quarterly Plan — 3 Months (Up to 100 Students)",
+    shortLabel: "3 Months · Up to 100 students",
+    amountInr: 3000,
+    durationMonths: 3,
+    durationDays: 90,
+    maxStudents: 100,
+    badge: "Best Value",
+  },
+] as const;
+
+export function getSubscriptionTier(
+  planId?: string | null,
+  fallbackMaxCapacity?: number
+): SubscriptionTier {
+  if (planId) {
+    const exact = SUBSCRIPTION_TIERS.find((t) => t.id === planId);
+    if (exact) return exact;
+    if (planId === "MONTHLY_1000") {
+      return fallbackMaxCapacity && fallbackMaxCapacity > 50
+        ? SUBSCRIPTION_TIERS[1]
+        : SUBSCRIPTION_TIERS[0];
+    }
+  }
+  if (fallbackMaxCapacity && fallbackMaxCapacity > 50) {
+    return SUBSCRIPTION_TIERS[1];
+  }
+  return SUBSCRIPTION_TIERS[0];
+}
+
+export function recommendTierForStudentCount(count: number): SubscriptionTier {
+  return count > 50 ? SUBSCRIPTION_TIERS[1] : SUBSCRIPTION_TIERS[0];
+}
+
+export function formatInr(amount: number): string {
+  return `₹${amount.toLocaleString("en-IN")}`;
+}
+
 export interface SubscriptionSnapshot {
   isActive: boolean;
   effectiveStatus: SubscriptionStatus;
   paymentStatus: OrgPaymentStatus;
   amountInr: number;
+  planId: SubscriptionPlanId;
   planName: string;
   startDate?: string;
   expiryDate?: string;
@@ -26,10 +110,12 @@ export function computeSubscriptionSnapshot(org: {
   subscriptionStartDate?: Date | string;
   subscriptionExpiryDate?: Date | string;
   planPlaceholder?: string;
+  maxStudentCapacity?: number;
 }): SubscriptionSnapshot {
   const now = new Date();
-  const amountInr = org.subscriptionAmountInr ?? MONTHLY_SUBSCRIPTION_INR;
-  const planName = org.planPlaceholder || "Monthly SaaS Plan (₹1,000/month)";
+  const tier = getSubscriptionTier(org.subscriptionPlan, org.maxStudentCapacity);
+  const amountInr = org.subscriptionAmountInr ?? tier.amountInr;
+  const planName = org.planPlaceholder || tier.name;
   const paymentStatus: OrgPaymentStatus = org.paymentStatus ?? "UNPAID";
 
   const start = org.subscriptionStartDate ? new Date(org.subscriptionStartDate) : undefined;
@@ -53,7 +139,7 @@ export function computeSubscriptionSnapshot(org: {
   const daysRemaining = expiry
     ? Math.max(0, Math.ceil((expiry.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
     : isActive
-    ? SUBSCRIPTION_PERIOD_DAYS
+    ? tier.durationDays
     : 0;
 
   return {
@@ -61,6 +147,7 @@ export function computeSubscriptionSnapshot(org: {
     effectiveStatus,
     paymentStatus,
     amountInr,
+    planId: tier.id,
     planName,
     startDate: start?.toISOString(),
     expiryDate: expiry?.toISOString(),

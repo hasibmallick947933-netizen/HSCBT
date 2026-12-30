@@ -138,14 +138,14 @@ export default function OrgDashboardPage() {
       {data?.subscription && !data.subscription.isActive ? (
         <div className="rounded-xl border border-red-300 bg-red-50 p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-red-900">
-            <strong>Monthly Subscription Expired ({data.subscription.effectiveStatus}):</strong>{" "}
+            <strong>Subscription Expired ({data.subscription.effectiveStatus}):</strong>{" "}
             Examination creation, question uploads, and student enrollment are paused until you
-            renew (₹1,000/month). Existing student and exam records are safely preserved.
+            renew your plan (from ₹1,000/month). Existing student and exam records are safely preserved.
           </div>
           <Button asChild size="sm">
             <Link href="/org/settings">
               <CreditCard className="h-4 w-4" aria-hidden="true" />
-              Renew ₹1,000 / Month
+              Renew Subscription
             </Link>
           </Button>
         </div>

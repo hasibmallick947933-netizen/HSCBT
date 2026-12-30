@@ -159,7 +159,7 @@ export async function POST(req: NextRequest) {
           org?.status === "PENDING"
             ? org.paymentStatus === "PAID"
               ? "Your registration and payment are received. Your account is awaiting Platform Owner approval."
-              : "Please complete the ₹1,000 monthly subscription payment and await Platform Owner approval."
+              : "Please complete your subscription payment and await Platform Owner approval."
             : `Organization account is ${org?.status ?? "UNAVAILABLE"}. Contact the Platform Owner.`;
         return NextResponse.json({ error: pendingHint }, { status: 403 });
       }

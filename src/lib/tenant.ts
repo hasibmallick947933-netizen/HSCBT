@@ -96,7 +96,7 @@ export function requireActiveSubscription(ctx: TenantContext): NextResponse | nu
     {
       code: "SUBSCRIPTION_EXPIRED",
       error:
-        "Your monthly subscription (₹1,000/month) has expired or is unpaid. Renew your subscription to create examinations, add questions, or enroll new students. Existing records remain preserved.",
+        "Your organization subscription has expired or is unpaid. Renew your plan (from ₹1,000/month) to create examinations, add questions, or enroll new students. Existing records remain preserved.",
       subscription: ctx.subscription,
     },
     { status: 402 }

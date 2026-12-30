@@ -10,6 +10,12 @@ import {
   RazorpayCheckoutButton,
   type RazorpaySuccessResponse,
 } from "@/components/payments/razorpay-checkout-button";
+import {
+  SUBSCRIPTION_TIERS,
+  getSubscriptionTier,
+  formatInr,
+  type SubscriptionPlanId,
+} from "@/lib/subscription";
 import { formatDateTimeIST } from "@/lib/utils";
 
 interface SubscriptionInfo {
@@ -17,6 +23,7 @@ interface SubscriptionInfo {
   effectiveStatus: string;
   paymentStatus: string;
   amountInr: number;
+  planId?: SubscriptionPlanId;
   planName: string;
   startDate?: string;
   expiryDate?: string;
@@ -31,7 +38,14 @@ export default function OrgSettingsPage() {
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [subscription, setSubscription] = React.useState<SubscriptionInfo | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = React.useState<SubscriptionPlanId>("M1_50");
+  const [activeStudentCount, setActiveStudentCount] = React.useState(0);
   const [renewing, setRenewing] = React.useState(false);
+
+  const selectedTier = React.useMemo(
+    () => getSubscriptionTier(selectedPlanId),
+    [selectedPlanId]
+  );
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -54,7 +68,15 @@ export default function OrgSettingsPage() {
     }
     if (subRes.ok) {
       const sj = await subRes.json();
-      if (sj.subscription) setSubscription(sj.subscription);
+      if (sj.subscription) {
+        setSubscription(sj.subscription);
+        if (sj.subscription.planId) {
+          setSelectedPlanId(sj.subscription.planId);
+        }
+      }
+      if (typeof sj.activeStudentCount === "number") {
+        setActiveStudentCount(sj.activeStudentCount);
+      }
     }
   }, []);
 
@@ -101,6 +123,7 @@ export default function OrgSettingsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          planId: selectedTier.id,
           razorpay_order_id: rzpResponse.razorpay_order_id,
           razorpay_payment_id: rzpResponse.razorpay_payment_id,
           razorpay_signature: rzpResponse.razorpay_signature,
@@ -111,7 +134,9 @@ export default function OrgSettingsPage() {
         setErr(json.error || "Renewal payment verification failed.");
         return;
       }
-      setMsg("Monthly subscription renewed for 30 days via Razorpay (₹1,000/month)!");
+      setMsg(
+        `Subscription renewed via Razorpay: ${selectedTier.name} (${formatInr(selectedTier.amountInr)})!`
+      );
       loadAll();
     } finally {
       setRenewing(false);
@@ -157,7 +182,7 @@ export default function OrgSettingsPage() {
             <CardTitle className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2">
                 <CreditCard className="h-5 w-5 text-blue-600" aria-hidden="true" />
-                Monthly SaaS Subscription (₹1,000 / month)
+                SaaS Subscription ({formatInr(subscription.amountInr)})
               </span>
               <Badge variant={subscription.isActive ? "success" : "danger"}>
                 {subscription.effectiveStatus}
@@ -196,23 +221,54 @@ export default function OrgSettingsPage() {
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-navy-900">
-                  Extend / Renew Subscription (+30 Days)
+                  Extend / Upgrade Subscription
                 </span>
                 <span className="font-mono text-slate-500">RAZORPAY</span>
               </div>
-              <p className="text-xs text-slate-600">
-                Complete secure ₹1,000 payment via UPI, Card, or NetBanking to extend your
-                organization subscription by 30 days.
-              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {SUBSCRIPTION_TIERS.map((tier) => {
+                  const active = selectedPlanId === tier.id;
+                  const tooSmall = activeStudentCount > tier.maxStudents;
+                  return (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      disabled={tooSmall}
+                      onClick={() => setSelectedPlanId(tier.id)}
+                      className={`rounded-lg border p-2.5 text-left text-xs transition-colors ${
+                        active
+                          ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600"
+                          : "border-slate-200 bg-white hover:border-slate-300"
+                      } disabled:opacity-45 disabled:cursor-not-allowed`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-bold text-navy-900">
+                        <span>{formatInr(tier.amountInr)}</span>
+                        {tier.badge ? (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                            {tier.badge}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 font-medium text-slate-700">
+                        {tier.durationMonths} {tier.durationMonths === 1 ? "month" : "months"} ({tier.durationDays}d)
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Up to {tier.maxStudents} students
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
               <RazorpayCheckoutButton
-                amountPaise={100000}
+                amountPaise={selectedTier.amountInr * 100}
                 receipt={`ren_${orgCode || "org"}_${Date.now()}`.slice(0, 40)}
-                description="HSCBT Monthly Subscription Renewal (30 Days)"
+                description={`HSCBT ${selectedTier.name}`}
                 notes={{
                   orgCode: orgCode || "ORG",
+                  planId: selectedTier.id,
                   purpose: "MONTHLY_RENEWAL",
                 }}
-                buttonLabel="Pay ₹1,000 & Renew Monthly Plan"
+                buttonLabel={`Pay ${formatInr(selectedTier.amountInr)} & Renew (+${selectedTier.durationDays} days)`}
                 busyLabel={renewing ? "Updating Subscription..." : "Opening Razorpay Checkout..."}
                 disabled={renewing}
                 className="w-full rounded-lg"

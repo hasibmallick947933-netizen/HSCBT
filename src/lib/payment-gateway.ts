@@ -22,6 +22,7 @@ export interface GatewayVerifyInput {
   organizationId: string;
   orderId: string;
   paymentId: string;
+  amountInr?: number;
   checkoutSignature?: string;
   razorpaySignature?: string;
 }
@@ -94,7 +95,7 @@ class ModularCheckoutGateway implements PaymentGatewayAdapter {
     const expectedSig = signOrder(
       input.orderId,
       input.organizationId,
-      MONTHLY_SUBSCRIPTION_INR
+      input.amountInr ?? MONTHLY_SUBSCRIPTION_INR
     );
     if (
       !input.checkoutSignature ||

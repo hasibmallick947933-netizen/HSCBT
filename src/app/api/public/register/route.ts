@@ -4,7 +4,10 @@ import { connectDB } from "@/lib/db";
 import { Organization } from "@/models";
 import { generateUniqueOrgCode } from "@/lib/id-generator";
 import { paymentGateway } from "@/lib/payment-gateway";
-import { MONTHLY_SUBSCRIPTION_INR } from "@/lib/subscription";
+import {
+  getSubscriptionTier,
+  type SubscriptionPlanId,
+} from "@/lib/subscription";
 import {
   checkRateLimit,
   csrfForbiddenResponse,
@@ -29,6 +32,7 @@ const registerOrgSchema = z.object({
     .min(1, "Add at least one subject taught."),
   currentStudentCount: z.number().int().min(0).max(100000),
   maxStudentCapacity: z.number().int().min(1).max(100000),
+  planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -54,11 +58,17 @@ export async function POST(req: NextRequest) {
     }
 
     const d = parsed.data;
-    if (d.maxStudentCapacity < d.currentStudentCount) {
+    const tier = getSubscriptionTier(d.planId, d.maxStudentCapacity);
+    const resolvedCapacity = d.planId
+      ? tier.maxStudents
+      : Math.max(d.maxStudentCapacity, d.currentStudentCount);
+
+    if (d.currentStudentCount > resolvedCapacity) {
       return NextResponse.json(
         {
-          error:
-            "Required student capacity cannot be less than currently enrolled students.",
+          error: d.planId
+            ? `Enrolled students (${d.currentStudentCount}) exceed ${tier.shortLabel}. Select a 100-student plan.`
+            : "Required student capacity cannot be less than currently enrolled students.",
         },
         { status: 400 }
       );
@@ -72,20 +82,29 @@ export async function POST(req: NextRequest) {
     const existing = await Organization.findOne({
       status: { $in: ["ACTIVE", "PENDING", "SUSPENDED"] },
       $or: [{ email: cleanEmail }, { phone: cleanPhone }],
-    })
-      .select("_id name orgCode status subscriptionStatus")
-      .lean();
+    }).select("_id name orgCode status subscriptionStatus subscriptionPlan subscriptionAmountInr maxStudentCapacity");
 
     if (existing) {
       if (
         existing.status === "PENDING" &&
         existing.subscriptionStatus === "PENDING_PAYMENT"
       ) {
+        if (d.planId) {
+          existing.subscriptionPlan = tier.id;
+          existing.subscriptionAmountInr = tier.amountInr;
+          existing.maxStudentCapacity = tier.maxStudents;
+          existing.planPlaceholder = tier.name;
+          await existing.save();
+        }
+        const activeTier = getSubscriptionTier(
+          (d.planId as SubscriptionPlanId | undefined) || existing.subscriptionPlan,
+          existing.maxStudentCapacity
+        );
         const order = await paymentGateway.createOrder({
           organizationId: String(existing._id),
           organizationName: existing.name,
           email: cleanEmail,
-          amountInr: MONTHLY_SUBSCRIPTION_INR,
+          amountInr: activeTier.amountInr,
           purpose: "INITIAL_SUBSCRIPTION",
         });
         return NextResponse.json(
@@ -95,7 +114,9 @@ export async function POST(req: NextRequest) {
               _id: String(existing._id),
               orgCode: existing.orgCode,
               name: existing.name,
-              subscriptionAmountInr: MONTHLY_SUBSCRIPTION_INR,
+              subscriptionPlan: activeTier.id,
+              subscriptionAmountInr: activeTier.amountInr,
+              maxStudentCapacity: activeTier.maxStudents,
             },
             checkoutOrder: order,
           },
@@ -128,20 +149,20 @@ export async function POST(req: NextRequest) {
       classesTaught: dedup(d.classesTaught),
       subjectsTaught: dedup(d.subjectsTaught),
       currentStudentCount: d.currentStudentCount,
-      maxStudentCapacity: d.maxStudentCapacity,
+      maxStudentCapacity: resolvedCapacity,
       status: "PENDING",
       paymentStatus: "UNPAID",
-      subscriptionPlan: "MONTHLY_1000",
-      subscriptionAmountInr: MONTHLY_SUBSCRIPTION_INR,
+      subscriptionPlan: tier.id,
+      subscriptionAmountInr: tier.amountInr,
       subscriptionStatus: "PENDING_PAYMENT",
-      planPlaceholder: `Monthly SaaS Plan (₹${MONTHLY_SUBSCRIPTION_INR}/month)`,
+      planPlaceholder: tier.name,
     });
 
     const checkoutOrder = await paymentGateway.createOrder({
       organizationId: String(org._id),
       organizationName: org.name,
       email: org.email,
-      amountInr: MONTHLY_SUBSCRIPTION_INR,
+      amountInr: tier.amountInr,
       purpose: "INITIAL_SUBSCRIPTION",
     });
 
@@ -151,7 +172,7 @@ export async function POST(req: NextRequest) {
       action: "ORGANIZATION_REGISTERED",
       targetType: "Organization",
       targetId: String(org._id),
-      details: `${d.type}: ${d.name} (${orgCode}), capacity=${d.maxStudentCapacity}`,
+      details: `${d.type}: ${d.name} (${orgCode}), plan=${tier.id} (₹${tier.amountInr}), capacity=${resolvedCapacity}`,
       ipAddress: ip,
     });
 
@@ -164,7 +185,9 @@ export async function POST(req: NextRequest) {
           type: org.type,
           ownerName: org.ownerName,
           email: org.email,
-          subscriptionAmountInr: MONTHLY_SUBSCRIPTION_INR,
+          subscriptionPlan: tier.id,
+          subscriptionAmountInr: tier.amountInr,
+          maxStudentCapacity: resolvedCapacity,
           status: org.status,
           subscriptionStatus: org.subscriptionStatus,
         },

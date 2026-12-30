@@ -241,7 +241,7 @@ export function LoginForm({
               }
               className="rounded-lg py-2 text-center text-graphite-600 hover:text-graphite-900 transition-colors"
             >
-              Register (₹1,000/mo) &rarr;
+              Register (From ₹1,000) &rarr;
             </Link>
           </div>
         ) : null}
@@ -368,7 +368,7 @@ export function LoginForm({
                 href="/register?type=COACHING_CENTRE"
                 className="font-semibold text-blue-600 hover:underline"
               >
-                Register as Coaching Centre (₹1,000/month)
+                Register as Coaching Centre (From ₹1,000)
               </Link>
             </p>
           ) : portalTab === "PRIVATE_TUTOR" ? (
@@ -378,7 +378,7 @@ export function LoginForm({
                 href="/register?type=PRIVATE_TUTOR"
                 className="font-semibold text-blue-600 hover:underline"
               >
-                Register as Private Tuition Teacher (₹1,000/month)
+                Register as Private Tuition Teacher (From ₹1,000)
               </Link>
             </p>
           ) : portalTab === "STUDENT" ? (
@@ -393,7 +393,7 @@ export function LoginForm({
                 href="/register?type=COACHING_CENTRE"
                 className="font-semibold text-blue-600 hover:underline"
               >
-                Register here (₹1,000/month)
+                Register here (From ₹1,000)
               </Link>
               .
             </p>

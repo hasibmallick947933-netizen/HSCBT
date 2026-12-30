@@ -118,8 +118,8 @@ export default function OwnerRequestsPage() {
           Organization Registration Requests
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Review registered coaching centres &amp; private teachers, verify ₹1,000 monthly
-          subscription payments, and approve to issue permanent Admin IDs.
+          Review registered coaching centres &amp; private teachers, verify subscription
+          payments, and approve to issue permanent Admin IDs.
         </p>
       </div>
 
@@ -156,7 +156,9 @@ export default function OwnerRequestsPage() {
                           {o.type === "COACHING_CENTRE" ? "Coaching Centre" : "Private Teacher"}
                         </Badge>
                         <Badge variant={o.paymentStatus === "PAID" ? "success" : "danger"}>
-                          {o.paymentStatus === "PAID" ? "₹1,000 Paid" : "Payment Pending"}
+                          {o.paymentStatus === "PAID"
+                            ? `₹${(o.subscriptionAmountInr ?? 1000).toLocaleString("en-IN")} Paid`
+                            : "Payment Pending"}
                         </Badge>
                         <Badge variant="warning">
                           {o.subscriptionStatus ?? "PENDING"}

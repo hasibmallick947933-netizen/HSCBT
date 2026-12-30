@@ -262,7 +262,7 @@ export function LoginPortalGateway({
               <span>New Coaching Center or Private Tuition Teacher?</span>
             )}
             <Link href="/tutor" className="font-semibold text-[#194350] hover:underline">
-              Register New Center / Tutor (₹1,000/month) &rarr;
+              Register New Center / Tutor (From ₹1,000) &rarr;
             </Link>
           </div>
         </div>

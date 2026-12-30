@@ -27,6 +27,13 @@ import {
   type RazorpaySuccessResponse,
 } from "@/components/payments/razorpay-checkout-button";
 import { postJsonWithRetry } from "@/lib/safe-fetch";
+import {
+  SUBSCRIPTION_TIERS,
+  getSubscriptionTier,
+  recommendTierForStudentCount,
+  formatInr,
+  type SubscriptionPlanId,
+} from "@/lib/subscription";
 import { formatDateTimeIST } from "@/lib/utils";
 
 const SUGGESTED_CLASSES = [
@@ -63,7 +70,9 @@ interface RegisteredOrg {
   orgCode: string;
   name: string;
   type: "COACHING_CENTRE" | "PRIVATE_TUTOR";
+  subscriptionPlan?: string;
   subscriptionAmountInr: number;
+  maxStudentCapacity?: number;
   subscriptionStartDate?: string;
   subscriptionExpiryDate?: string;
   paymentReference?: string;
@@ -127,7 +136,19 @@ export function RegisterForm({
   const [customSubject, setCustomSubject] = React.useState("");
 
   const [currentStudentCount, setCurrentStudentCount] = React.useState(25);
-  const [maxStudentCapacity, setMaxStudentCapacity] = React.useState(100);
+  const [selectedPlanId, setSelectedPlanId] = React.useState<SubscriptionPlanId>("M1_50");
+  const [maxStudentCapacity, setMaxStudentCapacity] = React.useState(50);
+
+  const selectedTier = React.useMemo(
+    () => getSubscriptionTier(selectedPlanId, maxStudentCapacity),
+    [selectedPlanId, maxStudentCapacity]
+  );
+
+  const selectPlan = (planId: SubscriptionPlanId) => {
+    const tier = getSubscriptionTier(planId);
+    setSelectedPlanId(tier.id);
+    setMaxStudentCapacity(tier.maxStudents);
+  };
 
   const [registeredOrg, setRegisteredOrg] = React.useState<RegisteredOrg | null>(null);
   const [checkoutOrder, setCheckoutOrder] = React.useState<CheckoutOrder | null>(null);
@@ -175,7 +196,8 @@ export function RegisterForm({
         classesTaught,
         subjectsTaught,
         currentStudentCount: Number(currentStudentCount),
-        maxStudentCapacity: Number(maxStudentCapacity),
+        maxStudentCapacity: selectedTier.maxStudents,
+        planId: selectedTier.id,
       });
 
       if (!res.ok) {
@@ -215,6 +237,7 @@ export function RegisterForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           organizationId: registeredOrg._id,
+          planId: selectedTier.id,
           razorpay_order_id: rzpResponse.razorpay_order_id,
           razorpay_payment_id: rzpResponse.razorpay_payment_id,
           razorpay_signature: rzpResponse.razorpay_signature,
@@ -438,9 +461,18 @@ export function RegisterForm({
                     id="reg-curr"
                     type="number"
                     min={0}
+                    max={100}
                     required
                     value={currentStudentCount}
-                    onChange={(e) => setCurrentStudentCount(Number(e.target.value))}
+                    onChange={(e) => {
+                      const nextCount = Number(e.target.value);
+                      setCurrentStudentCount(nextCount);
+                      if (nextCount > 50 && selectedPlanId === "M1_50") {
+                        const recommended = recommendTierForStudentCount(nextCount);
+                        setSelectedPlanId(recommended.id);
+                        setMaxStudentCapacity(recommended.maxStudents);
+                      }
+                    }}
                     className="pl-10 bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
                   />
                 </div>
@@ -448,7 +480,7 @@ export function RegisterForm({
 
               <div className="space-y-1.5">
                 <label htmlFor="reg-cap" className="block text-xs font-semibold text-[#194350]">
-                  Maximum Student Capacity Needed
+                  Plan Student Capacity
                 </label>
                 <div className="relative">
                   <UserPlus
@@ -458,13 +490,60 @@ export function RegisterForm({
                   <Input
                     id="reg-cap"
                     type="number"
-                    min={1}
-                    required
-                    value={maxStudentCapacity}
-                    onChange={(e) => setMaxStudentCapacity(Number(e.target.value))}
-                    className="pl-10 bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
+                    readOnly
+                    value={selectedTier.maxStudents}
+                    className="pl-10 bg-[#F4F8F7] border-[#9DBEB8]/70 text-[#194350] font-semibold"
                   />
                 </div>
+              </div>
+            </div>
+
+            {/* Row 4B: Choose Subscription Plan */}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#194350]">
+                  Select Subscription Plan *
+                </span>
+                <span className="text-[11px] text-[#306270]">
+                  Choose duration &amp; student capacity
+                </span>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {SUBSCRIPTION_TIERS.map((tier) => {
+                  const active = selectedPlanId === tier.id;
+                  const tooSmall = currentStudentCount > tier.maxStudents;
+                  return (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      disabled={tooSmall}
+                      onClick={() => selectPlan(tier.id)}
+                      className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all ${
+                        active
+                          ? "border-[#194350] bg-[#194350]/5 ring-2 ring-[#194350]/20"
+                          : "border-[#9DBEB8]/70 bg-white hover:border-[#194350]/60"
+                      } disabled:opacity-45 disabled:cursor-not-allowed`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-base font-bold text-[#194350]">
+                          {formatInr(tier.amountInr)}
+                        </span>
+                        {tier.badge ? (
+                          <span className="rounded-full bg-[#FFC2B4]/60 px-2 py-0.5 text-[10px] font-bold text-[#194350]">
+                            {tier.badge}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-xs font-semibold text-[#194350]">
+                        {tier.durationMonths} {tier.durationMonths === 1 ? "Month" : "Months"} ({tier.durationDays} days)
+                      </p>
+                      <p className="text-[11px] text-[#306270]">
+                        Up to {tier.maxStudents} students
+                        {tooSmall ? " (increase needed)" : ""}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -620,8 +699,8 @@ export function RegisterForm({
                 {submitting
                   ? "Submitting..."
                   : orgType === "COACHING_CENTRE"
-                  ? "Register Coaching Center (₹1,000/month)"
-                  : "Register Private Tuition Teacher (₹1,000/month)"}
+                  ? `Register Coaching Center (${formatInr(selectedTier.amountInr)} / ${selectedTier.durationMonths} mo)`
+                  : `Register Private Tuition Teacher (${formatInr(selectedTier.amountInr)} / ${selectedTier.durationMonths} mo)`}
               </PotionActionButton>
               <p className="text-center text-xs text-[#306270]">
                 By registering, you agree to {platformName}&apos;s Academic Integrity &amp; Data
@@ -635,7 +714,7 @@ export function RegisterForm({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#306270]">
-                    Monthly SaaS Subscription Checkout
+                    SaaS Subscription Checkout
                   </p>
                   <h2 className="text-lg font-bold text-[#194350]">{registeredOrg.name}</h2>
                   <p className="font-mono text-xs text-[#245361]">
@@ -643,8 +722,14 @@ export function RegisterForm({
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="text-2xl font-bold text-[#194350]">₹1,000</p>
-                  <p className="text-xs text-[#306270]">per month (30 days)</p>
+                  <p className="text-2xl font-bold text-[#194350]">
+                    {formatInr(selectedTier.amountInr)}
+                  </p>
+                  <p className="text-xs text-[#306270]">
+                    {selectedTier.durationMonths}{" "}
+                    {selectedTier.durationMonths === 1 ? "month" : "months"} ({selectedTier.durationDays} days) &bull; Up to{" "}
+                    {selectedTier.maxStudents} students
+                  </p>
                 </div>
               </div>
 
@@ -654,8 +739,8 @@ export function RegisterForm({
                   <strong className="text-[#194350]">Razorpay Standard Checkout</strong>
                 </div>
                 <div>
-                  Registration Ref:{" "}
-                  <strong className="font-mono text-[#194350]">{registeredOrg.orgCode}</strong>
+                  Selected Plan:{" "}
+                  <strong className="text-[#194350]">{selectedTier.name}</strong>
                 </div>
               </div>
             </div>
@@ -663,13 +748,13 @@ export function RegisterForm({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <Button type="button" variant="outline" onClick={() => setStep("FORM")}>
                 <X className="h-4 w-4" aria-hidden="true" />
-                Edit Details
+                Edit Details / Change Plan
               </Button>
               <RazorpayCheckoutButton
-                amountPaise={100000}
+                amountPaise={selectedTier.amountInr * 100}
                 receipt={`reg_${registeredOrg.orgCode}`.slice(0, 40)}
                 name={platformName}
-                description="HSCBT Monthly Subscription (₹1,000/month)"
+                description={`HSCBT ${selectedTier.name}`}
                 prefill={{
                   name: ownerName.trim() || name.trim(),
                   email: email.trim(),
@@ -678,9 +763,10 @@ export function RegisterForm({
                 notes={{
                   organizationId: registeredOrg._id,
                   orgCode: registeredOrg.orgCode,
+                  planId: selectedTier.id,
                   purpose: "INITIAL_SUBSCRIPTION",
                 }}
-                buttonLabel="Pay ₹1,000 with Razorpay"
+                buttonLabel={`Pay ${formatInr(selectedTier.amountInr)} with Razorpay`}
                 busyLabel={submitting ? "Activating Account..." : "Opening Razorpay Checkout..."}
                 disabled={submitting}
                 onPaymentSuccess={handleRazorpaySuccess}
@@ -694,7 +780,7 @@ export function RegisterForm({
               <div className="flex items-center gap-2 text-[#194350]">
                 <CheckCircle2 className="h-6 w-6 shrink-0" aria-hidden="true" />
                 <h2 className="text-lg font-bold">
-                  Registration &amp; ₹1,000 Subscription Submitted!
+                  Registration &amp; {formatInr(registeredOrg.subscriptionAmountInr || selectedTier.amountInr)} Subscription Submitted!
                 </h2>
               </div>
               <p className="text-sm text-[#194350]">
@@ -717,8 +803,10 @@ export function RegisterForm({
                   </strong>
                 </div>
                 <div>
-                  <span className="text-[#306270]">Subscription Fee:</span>{" "}
-                  <strong className="text-[#194350]">₹1,000 / month</strong>
+                  <span className="text-[#306270]">Plan Paid:</span>{" "}
+                  <strong className="text-[#194350]">
+                    {formatInr(registeredOrg.subscriptionAmountInr || selectedTier.amountInr)} ({selectedTier.shortLabel})
+                  </strong>
                 </div>
                 {registeredOrg.subscriptionExpiryDate ? (
                   <div className="sm:col-span-2">
