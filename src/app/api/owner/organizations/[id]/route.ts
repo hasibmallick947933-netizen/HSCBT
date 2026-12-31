@@ -146,7 +146,27 @@ export async function PATCH(
   }
   if (d.status !== undefined) org.status = d.status;
   if (d.paymentStatus !== undefined) org.paymentStatus = d.paymentStatus;
-  if (d.subscriptionStatus !== undefined) org.subscriptionStatus = d.subscriptionStatus;
+  if (d.subscriptionStatus !== undefined) {
+    org.subscriptionStatus = d.subscriptionStatus;
+  } else if (d.paymentStatus !== undefined && d.action !== "REJECT_REGISTRATION") {
+    if (d.paymentStatus === "PAID" || d.paymentStatus === "TRIAL") {
+      org.subscriptionStatus =
+        org.status === "PENDING" && !org.adminUserId ? "PENDING_APPROVAL" : "ACTIVE";
+      if (!org.subscriptionStartDate) org.subscriptionStartDate = now;
+      if (!org.subscriptionExpiryDate || org.subscriptionExpiryDate <= now) {
+        const tier = getSubscriptionTier(
+          d.planId ?? org.subscriptionPlan,
+          org.maxStudentCapacity
+        );
+        org.subscriptionExpiryDate = addDays(
+          now,
+          tier.durationDays || SUBSCRIPTION_PERIOD_DAYS
+        );
+      }
+    } else if (d.paymentStatus === "UNPAID") {
+      org.subscriptionStatus = org.status === "PENDING" ? "PENDING_PAYMENT" : "EXPIRED";
+    }
+  }
   if (d.planPlaceholder !== undefined) org.planPlaceholder = d.planPlaceholder;
   if (d.paymentReference !== undefined) org.paymentReference = d.paymentReference;
   if (d.rejectionReason !== undefined) org.rejectionReason = d.rejectionReason;

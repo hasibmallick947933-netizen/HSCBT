@@ -109,6 +109,11 @@ export default function OwnerOrganizationsPage() {
   const [autoTag, setAutoTag] = React.useState("1A2B");
   const [saving, setSaving] = React.useState(false);
 
+  // Inline table quick-edit states
+  const [editingCapId, setEditingCapId] = React.useState<string | null>(null);
+  const [editingCapValue, setEditingCapValue] = React.useState("");
+  const [inlineSavingId, setInlineSavingId] = React.useState<string | null>(null);
+
   // Inspect & Reset Credentials
   const [inspectOrg, setInspectOrg] = React.useState<OrgItem | null>(null);
   const [resetTarget, setResetTarget] = React.useState<OrgItem | null>(null);
@@ -292,14 +297,75 @@ export default function OwnerOrganizationsPage() {
   };
 
   const quickStatusChange = async (org: OrgItem, status: OrgItem["status"]) => {
-    const res = await fetch(`/api/owner/organizations/${org._id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) {
-      setStatusMsg(`Organization "${org.name}" marked ${status}.`);
-      loadOrgs();
+    setInlineSavingId(org._id);
+    try {
+      const res = await fetch(`/api/owner/organizations/${org._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        setStatusMsg(`Organization "${org.name}" marked ${status}.`);
+        await loadOrgs();
+      } else {
+        const json = await res.json().catch(() => ({}));
+        setErrorMsg(json.error || `Failed to update status for "${org.name}".`);
+      }
+    } finally {
+      setInlineSavingId(null);
+    }
+  };
+
+  const quickPaymentChange = async (
+    org: OrgItem,
+    nextPaymentStatus: OrgItem["paymentStatus"]
+  ) => {
+    setInlineSavingId(org._id);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/owner/organizations/${org._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentStatus: nextPaymentStatus }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setStatusMsg(`Payment status for "${org.name}" updated to ${nextPaymentStatus}.`);
+        await loadOrgs();
+      } else {
+        setErrorMsg(json.error || `Failed to update payment status for "${org.name}".`);
+      }
+    } finally {
+      setInlineSavingId(null);
+    }
+  };
+
+  const quickCapacityChange = async (org: OrgItem, rawValue: string) => {
+    const parsed = Number.parseInt(rawValue, 10);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 50000) {
+      setErrorMsg("Student capacity must be between 1 and 50,000.");
+      return;
+    }
+    setInlineSavingId(org._id);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/owner/organizations/${org._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxStudentCapacity: parsed }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setStatusMsg(
+          `Student capacity for "${org.name}" updated to ${parsed}.`
+        );
+        setEditingCapId(null);
+        await loadOrgs();
+      } else {
+        setErrorMsg(json.error || `Failed to update student capacity for "${org.name}".`);
+      }
+    } finally {
+      setInlineSavingId(null);
     }
   };
 
@@ -501,21 +567,90 @@ export default function OwnerOrganizationsPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 font-semibold text-navy-900">
-                      {o.studentCount} / {o.maxStudentCapacity}
+                      {editingCapId === o._id ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void quickCapacityChange(o, editingCapValue);
+                          }}
+                          className="flex items-center gap-1"
+                        >
+                          <span className="text-xs font-normal text-slate-500">
+                            {o.studentCount} /
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={50000}
+                            value={editingCapValue}
+                            onChange={(e) => setEditingCapValue(e.target.value)}
+                            aria-label={`Student capacity for ${o.name}`}
+                            autoFocus
+                            className="w-16 rounded border border-navy-300 bg-white px-1.5 py-0.5 text-xs font-semibold text-navy-900 focus:border-navy-600 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={inlineSavingId === o._id}
+                            className="rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingCapId(null)}
+                            className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] font-normal text-slate-600 hover:bg-slate-100"
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span>
+                            {o.studentCount} / {o.maxStudentCapacity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCapId(o._id);
+                              setEditingCapValue(String(o.maxStudentCapacity));
+                            }}
+                            className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:border-navy-300 hover:bg-navy-50 hover:text-navy-800"
+                            title={`Edit student capacity for ${o.name}`}
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">{o.examinationCount}</td>
                     <td className="px-4 py-3">
-                      <Badge
-                        variant={
-                          o.subscription?.isActive
-                            ? "success"
-                            : o.paymentStatus === "PAID"
-                            ? "warning"
-                            : "danger"
-                        }
-                      >
-                        {o.subscription?.effectiveStatus ?? o.paymentStatus}
-                      </Badge>
+                      <div className="flex flex-col items-start gap-1">
+                        <select
+                          aria-label={`Payment status for ${o.name}`}
+                          value={o.paymentStatus}
+                          disabled={inlineSavingId === o._id}
+                          onChange={(e) =>
+                            void quickPaymentChange(
+                              o,
+                              e.target.value as OrgItem["paymentStatus"]
+                            )
+                          }
+                          className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-semibold focus:outline-none disabled:opacity-50 ${
+                            o.paymentStatus === "PAID"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : o.paymentStatus === "TRIAL"
+                              ? "border-amber-200 bg-amber-50 text-amber-800"
+                              : "border-red-200 bg-red-50 text-red-700"
+                          }`}
+                        >
+                          <option value="PAID">PAID</option>
+                          <option value="UNPAID">UNPAID</option>
+                          <option value="TRIAL">TRIAL</option>
+                        </select>
+                        <span className="text-[11px] text-slate-500">
+                          {o.subscription?.effectiveStatus ?? o.paymentStatus}
+                        </span>
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <Badge
@@ -541,12 +676,13 @@ export default function OwnerOrganizationsPage() {
                           <Eye className="h-4 w-4" aria-hidden="true" />
                         </Button>
                         <Button
-                          variant="ghost"
+                          variant="outline"
                           size="sm"
                           onClick={() => openEdit(o)}
                           aria-label={`Edit ${o.name}`}
                         >
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          Edit
                         </Button>
                         <Button
                           variant="ghost"
