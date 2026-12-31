@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { formatDateTimeIST } from "@/lib/utils";
 import { buildOrgCode, clientRandomCode4 } from "@/lib/id-format";
+import { SUBSCRIPTION_TIERS, getSubscriptionTier, formatInr } from "@/lib/subscription";
 
 interface OrgItem {
   _id: string;
@@ -97,7 +98,9 @@ export default function OwnerOrganizationsPage() {
   const [address, setAddress] = React.useState("");
   const [teachingExperience, setTeachingExperience] = React.useState("");
   const [initialPassword, setInitialPassword] = React.useState("");
-  const [maxStudentCapacity, setMaxStudentCapacity] = React.useState(100);
+  const [maxStudentCapacity, setMaxStudentCapacity] = React.useState(50);
+  const [selectedPlanPreset, setSelectedPlanPreset] = React.useState<string>("M1_50");
+  const [subscriptionAmountInr, setSubscriptionAmountInr] = React.useState<number>(1500);
   const [orgStatus, setOrgStatus] = React.useState<"ACTIVE" | "DEACTIVATED" | "SUSPENDED" | "PENDING">("ACTIVE");
   const [paymentStatus, setPaymentStatus] = React.useState<"PAID" | "UNPAID" | "TRIAL">("PAID");
   const [subscriptionDays, setSubscriptionDays] = React.useState(30);
@@ -165,10 +168,14 @@ export default function OwnerOrganizationsPage() {
     setTeachingExperience("");
     setAutoTag(clientRandomCode4());
     setInitialPassword("");
-    setMaxStudentCapacity(kind === "COACHING_CENTRE" ? 200 : 50);
+    const defaultTierId = kind === "PRIVATE_TUTOR" ? "M1_30" : "M1_50";
+    const tier = getSubscriptionTier(defaultTierId);
+    setSelectedPlanPreset(tier.id);
+    setSubscriptionAmountInr(tier.amountInr);
+    setMaxStudentCapacity(tier.maxStudents);
     setOrgStatus("ACTIVE");
     setPaymentStatus("PAID");
-    setSubscriptionDays(30);
+    setSubscriptionDays(tier.durationDays);
     setClassesTaught(["Class 11", "Class 12"]);
     setSubjectsTaught(["Physics", "Chemistry", "Maths"]);
     setErrorMsg(null);
@@ -184,6 +191,8 @@ export default function OwnerOrganizationsPage() {
     setPhone(o.phone);
     setAddress(o.address ?? "");
     setTeachingExperience(o.teachingExperience ?? "");
+    setSelectedPlanPreset("CUSTOM");
+    setSubscriptionAmountInr(o.subscription?.amountInr ?? 1000);
     setMaxStudentCapacity(o.maxStudentCapacity);
     setOrgStatus(o.status);
     setPaymentStatus(o.paymentStatus);
@@ -219,6 +228,8 @@ export default function OwnerOrganizationsPage() {
             address,
             teachingExperience,
             maxStudentCapacity: Number(maxStudentCapacity),
+            subscriptionAmountInr: Number(subscriptionAmountInr),
+            ...(selectedPlanPreset !== "CUSTOM" ? { planId: selectedPlanPreset } : {}),
             status: orgStatus,
             paymentStatus,
           }),
@@ -228,7 +239,7 @@ export default function OwnerOrganizationsPage() {
           setErrorMsg(json.error || "Update failed.");
           return;
         }
-        setStatusMsg(`Updated organization "${name}".`);
+        setStatusMsg(`Updated organization "${name}" (Capacity: ${maxStudentCapacity} students).`);
       } else {
         const res = await fetch("/api/owner/organizations", {
           method: "POST",
@@ -245,6 +256,8 @@ export default function OwnerOrganizationsPage() {
             ...(initialPassword.trim() ? { initialPassword: initialPassword.trim() } : {}),
             maxStudentCapacity: Number(maxStudentCapacity),
             subscriptionDays: Number(subscriptionDays),
+            subscriptionAmountInr: Number(subscriptionAmountInr),
+            ...(selectedPlanPreset !== "CUSTOM" ? { planId: selectedPlanPreset } : {}),
             classesTaught,
             subjectsTaught,
             status: orgStatus,
@@ -835,7 +848,33 @@ export default function OwnerOrganizationsPage() {
             </div>
           ) : null}
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="space-y-1.5">
+              <label htmlFor="org-plan-preset" className="text-sm font-medium text-slate-800">
+                Plan Preset (Optional)
+              </label>
+              <Select
+                id="org-plan-preset"
+                value={selectedPlanPreset}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedPlanPreset(val);
+                  if (val !== "CUSTOM") {
+                    const tier = getSubscriptionTier(val);
+                    setMaxStudentCapacity(tier.maxStudents);
+                    setSubscriptionDays(tier.durationDays);
+                    setSubscriptionAmountInr(tier.amountInr);
+                  }
+                }}
+              >
+                {SUBSCRIPTION_TIERS.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {formatInr(t.amountInr)} · {t.durationMonths} mo · {t.maxStudents} students
+                  </option>
+                ))}
+                <option value="CUSTOM">Custom Capacity &amp; Fee</option>
+              </Select>
+            </div>
             <div className="space-y-1.5">
               <label htmlFor="org-cap" className="text-sm font-medium text-slate-800">
                 Max Student Capacity *
@@ -844,11 +883,31 @@ export default function OwnerOrganizationsPage() {
                 id="org-cap"
                 type="number"
                 min={1}
+                max={100000}
                 required
                 value={maxStudentCapacity}
-                onChange={(e) => setMaxStudentCapacity(Number(e.target.value))}
+                onChange={(e) => {
+                  setMaxStudentCapacity(Number(e.target.value));
+                  setSelectedPlanPreset("CUSTOM");
+                }}
               />
             </div>
+            <div className="space-y-1.5">
+              <label htmlFor="org-fee" className="text-sm font-medium text-slate-800">
+                Plan Fee (₹)
+              </label>
+              <Input
+                id="org-fee"
+                type="number"
+                min={0}
+                max={500000}
+                value={subscriptionAmountInr}
+                onChange={(e) => setSubscriptionAmountInr(Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {!editingOrg ? (
               <div className="space-y-1.5">
                 <label htmlFor="org-days" className="text-sm font-medium text-slate-800">

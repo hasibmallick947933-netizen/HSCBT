@@ -21,6 +21,7 @@ import {
 import {
   addDays,
   computeSubscriptionSnapshot,
+  getSubscriptionTier,
   SUBSCRIPTION_PERIOD_DAYS,
 } from "@/lib/subscription";
 
@@ -36,6 +37,10 @@ const patchOrgSchema = z.object({
   address: z.string().trim().max(400).optional(),
   teachingExperience: z.string().trim().max(120).optional(),
   maxStudentCapacity: z.number().int().min(1).max(100000).optional(),
+  planId: z
+    .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+    .optional(),
+  subscriptionAmountInr: z.number().int().min(0).max(500000).optional(),
   status: z.enum(["ACTIVE", "DEACTIVATED", "SUSPENDED", "PENDING"]).optional(),
   paymentStatus: z.enum(["PAID", "UNPAID", "TRIAL"]).optional(),
   subscriptionStatus: z
@@ -129,6 +134,16 @@ export async function PATCH(
   if (d.address !== undefined) org.address = d.address;
   if (d.teachingExperience !== undefined) org.teachingExperience = d.teachingExperience;
   if (d.maxStudentCapacity !== undefined) org.maxStudentCapacity = d.maxStudentCapacity;
+  if (d.planId) {
+    const tier = getSubscriptionTier(d.planId, d.maxStudentCapacity ?? org.maxStudentCapacity);
+    org.subscriptionPlan = tier.id;
+    org.subscriptionAmountInr = d.subscriptionAmountInr ?? tier.amountInr;
+    if (d.planPlaceholder === undefined) {
+      org.planPlaceholder = tier.name;
+    }
+  } else if (d.subscriptionAmountInr !== undefined) {
+    org.subscriptionAmountInr = d.subscriptionAmountInr;
+  }
   if (d.status !== undefined) org.status = d.status;
   if (d.paymentStatus !== undefined) org.paymentStatus = d.paymentStatus;
   if (d.subscriptionStatus !== undefined) org.subscriptionStatus = d.subscriptionStatus;

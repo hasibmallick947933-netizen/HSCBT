@@ -10,6 +10,7 @@ import {
 import {
   addDays,
   computeSubscriptionSnapshot,
+  getSubscriptionTier,
   MONTHLY_SUBSCRIPTION_INR,
   SUBSCRIPTION_PERIOD_DAYS,
 } from "@/lib/subscription";
@@ -44,8 +45,12 @@ const createOrgSchema = z.object({
   subjectsTaught: z.array(z.string().trim().min(1).max(60)).max(30).optional().default([]),
   username: z.string().trim().min(3).max(60).optional().or(z.literal("")),
   initialPassword: z.string().min(6).max(128).optional().or(z.literal("")),
-  maxStudentCapacity: z.number().int().min(1).max(100000).default(100),
+  maxStudentCapacity: z.number().int().min(1).max(100000).default(50),
   subscriptionDays: z.number().int().min(1).max(3650).default(SUBSCRIPTION_PERIOD_DAYS),
+  planId: z
+    .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+    .optional(),
+  subscriptionAmountInr: z.number().int().min(0).max(500000).optional(),
   status: z.enum(["ACTIVE", "DEACTIVATED", "SUSPENDED", "PENDING"]).default("ACTIVE"),
   paymentStatus: z.enum(["PAID", "UNPAID", "TRIAL"]).default("PAID"),
   planPlaceholder: z.string().trim().max(120).optional(),
@@ -167,8 +172,10 @@ export async function POST(req: NextRequest) {
     const username = requestedUsername || permAdmin.username;
     const adminCode = permAdmin.adminId;
     const tempPass = d.initialPassword?.trim() || generateTemporaryPassword(10);
+    const tier = getSubscriptionTier(d.planId, d.maxStudentCapacity);
+    const feeInr = d.subscriptionAmountInr ?? tier.amountInr;
     const now = new Date();
-    const expiry = addDays(now, d.subscriptionDays || SUBSCRIPTION_PERIOD_DAYS);
+    const expiry = addDays(now, d.subscriptionDays || tier.durationDays || SUBSCRIPTION_PERIOD_DAYS);
 
     const org = await Organization.create({
       orgCode,
@@ -186,13 +193,16 @@ export async function POST(req: NextRequest) {
       maxStudentCapacity: d.maxStudentCapacity,
       status: d.status,
       paymentStatus: d.paymentStatus,
-      subscriptionPlan: "MONTHLY_1000",
-      subscriptionAmountInr: MONTHLY_SUBSCRIPTION_INR,
+      subscriptionPlan: d.planId || tier.id,
+      subscriptionAmountInr: feeInr,
       subscriptionStatus: d.paymentStatus === "UNPAID" ? "EXPIRED" : "ACTIVE",
       subscriptionStartDate: now,
       subscriptionExpiryDate: expiry,
       planPlaceholder:
-        d.planPlaceholder || `Monthly SaaS Plan (₹${MONTHLY_SUBSCRIPTION_INR}/month)`,
+        d.planPlaceholder ||
+        (d.planId
+          ? tier.name
+          : `Owner Assigned Plan (₹${feeInr.toLocaleString("en-IN")} · Up to ${d.maxStudentCapacity} students)`),
       paymentReference: d.paymentReference,
       approvedAt: d.status === "ACTIVE" ? now : undefined,
       approvedBy: d.status === "ACTIVE" ? auth.session.userId : undefined,
@@ -224,7 +234,7 @@ export async function POST(req: NextRequest) {
       PaymentRecord.create({
         organizationId: org._id,
         planName: org.planPlaceholder,
-        amountInr: MONTHLY_SUBSCRIPTION_INR,
+        amountInr: feeInr ?? MONTHLY_SUBSCRIPTION_INR,
         currency: "INR",
         billingCycle: "MONTHLY",
         assignedCapacity: org.maxStudentCapacity,
