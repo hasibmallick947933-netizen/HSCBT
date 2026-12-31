@@ -133,7 +133,7 @@ const PORTAL_SLIDES: PortalSlide[] = [
     subtitle: "",
     title: "Plans From ₹1,000",
     description:
-      "₹1,000/mo (50 students) or 100-student plans at ₹1,500/mo, ₹2,399/2 mos & ₹3,000/3 mos.",
+      "₹1,000/mo (30 students) or 50-student plans at ₹1,500/mo, ₹2,399/2 mos & ₹3,000/3 mos.",
     videoSrc: "/media/teachers-organization.mp4",
     primaryLabel: "Register or Login as a Tutor",
     primaryHref: "/tutor",

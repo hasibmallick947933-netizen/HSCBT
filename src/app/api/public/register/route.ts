@@ -32,7 +32,9 @@ const registerOrgSchema = z.object({
     .min(1, "Add at least one subject taught."),
   currentStudentCount: z.number().int().min(0).max(100000),
   maxStudentCapacity: z.number().int().min(1).max(100000),
-  planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
+  planId: z
+    .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+    .optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -67,7 +69,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error: d.planId
-            ? `Enrolled students (${d.currentStudentCount}) exceed ${tier.shortLabel}. Select a 100-student plan.`
+            ? `Enrolled students (${d.currentStudentCount}) exceed ${tier.shortLabel}. Select a 50-student plan.`
             : "Required student capacity cannot be less than currently enrolled students.",
         },
         { status: 400 }

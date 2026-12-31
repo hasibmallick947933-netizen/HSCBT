@@ -3,7 +3,7 @@ import type { OrgPaymentStatus, SubscriptionStatus } from "@/models/Organization
 export const MONTHLY_SUBSCRIPTION_INR = 1000;
 export const SUBSCRIPTION_PERIOD_DAYS = 30;
 
-export type SubscriptionPlanId = "M1_50" | "M1_100" | "M2_100" | "M3_100";
+export type SubscriptionPlanId = "M1_30" | "M1_50" | "M2_50" | "M3_50";
 
 export interface SubscriptionTier {
   id: SubscriptionPlanId;
@@ -16,45 +16,45 @@ export interface SubscriptionTier {
   badge?: string;
 }
 
-export const DEFAULT_SUBSCRIPTION_TIER_ID: SubscriptionPlanId = "M1_50";
+export const DEFAULT_SUBSCRIPTION_TIER_ID: SubscriptionPlanId = "M1_30";
 
 export const SUBSCRIPTION_TIERS: readonly SubscriptionTier[] = [
   {
-    id: "M1_50",
-    name: "Starter Plan — 1 Month (Up to 50 Students)",
-    shortLabel: "1 Month · Up to 50 students",
+    id: "M1_30",
+    name: "Starter Plan — 1 Month (Up to 30 Students)",
+    shortLabel: "1 Month · Up to 30 students",
     amountInr: 1000,
+    durationMonths: 1,
+    durationDays: 30,
+    maxStudents: 30,
+  },
+  {
+    id: "M1_50",
+    name: "Standard Plan — 1 Month (Up to 50 Students)",
+    shortLabel: "1 Month · Up to 50 students",
+    amountInr: 1500,
     durationMonths: 1,
     durationDays: 30,
     maxStudents: 50,
   },
   {
-    id: "M1_100",
-    name: "Standard Plan — 1 Month (Up to 100 Students)",
-    shortLabel: "1 Month · Up to 100 students",
-    amountInr: 1500,
-    durationMonths: 1,
-    durationDays: 30,
-    maxStudents: 100,
-  },
-  {
-    id: "M2_100",
-    name: "Pro Plan — 2 Months (Up to 100 Students)",
-    shortLabel: "2 Months · Up to 100 students",
+    id: "M2_50",
+    name: "Pro Plan — 2 Months (Up to 50 Students)",
+    shortLabel: "2 Months · Up to 50 students",
     amountInr: 2399,
     durationMonths: 2,
     durationDays: 60,
-    maxStudents: 100,
+    maxStudents: 50,
     badge: "Save ₹601",
   },
   {
-    id: "M3_100",
-    name: "Quarterly Plan — 3 Months (Up to 100 Students)",
-    shortLabel: "3 Months · Up to 100 students",
+    id: "M3_50",
+    name: "Quarterly Plan — 3 Months (Up to 50 Students)",
+    shortLabel: "3 Months · Up to 50 students",
     amountInr: 3000,
     durationMonths: 3,
     durationDays: 90,
-    maxStudents: 100,
+    maxStudents: 50,
     badge: "Best Value",
   },
 ] as const;
@@ -66,20 +66,23 @@ export function getSubscriptionTier(
   if (planId) {
     const exact = SUBSCRIPTION_TIERS.find((t) => t.id === planId);
     if (exact) return exact;
+    if (planId === "M1_100") return SUBSCRIPTION_TIERS[1];
+    if (planId === "M2_100") return SUBSCRIPTION_TIERS[2];
+    if (planId === "M3_100") return SUBSCRIPTION_TIERS[3];
     if (planId === "MONTHLY_1000") {
-      return fallbackMaxCapacity && fallbackMaxCapacity > 50
+      return fallbackMaxCapacity && fallbackMaxCapacity > 30
         ? SUBSCRIPTION_TIERS[1]
         : SUBSCRIPTION_TIERS[0];
     }
   }
-  if (fallbackMaxCapacity && fallbackMaxCapacity > 50) {
+  if (fallbackMaxCapacity && fallbackMaxCapacity > 30) {
     return SUBSCRIPTION_TIERS[1];
   }
   return SUBSCRIPTION_TIERS[0];
 }
 
 export function recommendTierForStudentCount(count: number): SubscriptionTier {
-  return count > 50 ? SUBSCRIPTION_TIERS[1] : SUBSCRIPTION_TIERS[0];
+  return count > 30 ? SUBSCRIPTION_TIERS[1] : SUBSCRIPTION_TIERS[0];
 }
 
 export function formatInr(amount: number): string {

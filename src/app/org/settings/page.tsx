@@ -38,7 +38,7 @@ export default function OrgSettingsPage() {
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [subscription, setSubscription] = React.useState<SubscriptionInfo | null>(null);
-  const [selectedPlanId, setSelectedPlanId] = React.useState<SubscriptionPlanId>("M1_50");
+  const [selectedPlanId, setSelectedPlanId] = React.useState<SubscriptionPlanId>("M1_30");
   const [activeStudentCount, setActiveStudentCount] = React.useState(0);
   const [renewing, setRenewing] = React.useState(false);
 

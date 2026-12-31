@@ -18,14 +18,18 @@ import { recordAuditLog } from "@/lib/audit";
 const paySubscriptionSchema = z.union([
   z.object({
     organizationId: z.string().min(1),
-    planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
+    planId: z
+      .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+      .optional(),
     razorpay_order_id: z.string().trim().min(1),
     razorpay_payment_id: z.string().trim().min(1),
     razorpay_signature: z.string().trim().min(1),
   }),
   z.object({
     organizationId: z.string().min(1),
-    planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
+    planId: z
+      .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+      .optional(),
     orderId: z.string().min(4),
     paymentId: z.string().trim().min(6).max(120),
     checkoutSignature: z.string().min(16),

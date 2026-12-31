@@ -136,8 +136,8 @@ export function RegisterForm({
   const [customSubject, setCustomSubject] = React.useState("");
 
   const [currentStudentCount, setCurrentStudentCount] = React.useState(25);
-  const [selectedPlanId, setSelectedPlanId] = React.useState<SubscriptionPlanId>("M1_50");
-  const [maxStudentCapacity, setMaxStudentCapacity] = React.useState(50);
+  const [selectedPlanId, setSelectedPlanId] = React.useState<SubscriptionPlanId>("M1_30");
+  const [maxStudentCapacity, setMaxStudentCapacity] = React.useState(30);
 
   const selectedTier = React.useMemo(
     () => getSubscriptionTier(selectedPlanId, maxStudentCapacity),
@@ -461,13 +461,13 @@ export function RegisterForm({
                     id="reg-curr"
                     type="number"
                     min={0}
-                    max={100}
+                    max={50}
                     required
                     value={currentStudentCount}
                     onChange={(e) => {
                       const nextCount = Number(e.target.value);
                       setCurrentStudentCount(nextCount);
-                      if (nextCount > 50 && selectedPlanId === "M1_50") {
+                      if (nextCount > 30 && selectedPlanId === "M1_30") {
                         const recommended = recommendTierForStudentCount(nextCount);
                         setSelectedPlanId(recommended.id);
                         setMaxStudentCapacity(recommended.maxStudents);

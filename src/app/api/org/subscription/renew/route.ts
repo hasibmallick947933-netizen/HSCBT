@@ -55,13 +55,17 @@ export async function GET() {
 
 const renewSchema = z.union([
   z.object({
-    planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
+    planId: z
+      .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+      .optional(),
     razorpay_order_id: z.string().trim().min(1),
     razorpay_payment_id: z.string().trim().min(1),
     razorpay_signature: z.string().trim().min(1),
   }),
   z.object({
-    planId: z.enum(["M1_50", "M1_100", "M2_100", "M3_100"]).optional(),
+    planId: z
+      .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+      .optional(),
     orderId: z.string().min(4),
     paymentId: z.string().trim().min(6).max(120),
     checkoutSignature: z.string().min(16),
@@ -105,7 +109,7 @@ export async function POST(req: NextRequest) {
     if (d.planId && activeStudents > tier.maxStudents) {
       return NextResponse.json(
         {
-          error: `You currently have ${activeStudents} active students. Select a 100-student plan.`,
+          error: `You currently have ${activeStudents} active students. Select a 50-student plan.`,
         },
         { status: 400 }
       );
