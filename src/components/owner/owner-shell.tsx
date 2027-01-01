@@ -83,13 +83,13 @@ export function OwnerShell({
       active: pathname === "/owner/examinations",
     },
     {
-      label: "Payments (Future)",
+      label: "Payments & Razorpay",
       href: "/owner/payments",
       icon: CreditCard,
       active: pathname === "/owner/payments",
     },
     {
-      label: "Subscription Plans (Future)",
+      label: "Subscription Plans",
       href: "/owner/plans",
       icon: PackageCheck,
       active: pathname === "/owner/plans",

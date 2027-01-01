@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CreditCard } from "lucide-react";
+import { CreditCard, Search, ShieldCheck, IndianRupee, Building2, CalendarDays } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,8 +14,12 @@ interface PaymentOrg {
   name: string;
   orgCode: string;
   adminCode?: string;
+  type?: "COACHING_CENTRE" | "PRIVATE_TUTOR";
+  ownerName?: string;
+  email?: string;
   maxStudentCapacity: number;
   paymentStatus: "PAID" | "UNPAID" | "TRIAL";
+  subscriptionPlan?: string;
   subscriptionStatus?: string;
   subscriptionAmountInr?: number;
   subscriptionStartDate?: string;
@@ -28,21 +32,59 @@ interface PaymentLog {
   _id: string;
   planName: string;
   amountInr?: number;
+  billingCycle?: string;
   assignedCapacity: number;
   status: string;
+  periodStart?: string;
+  periodEnd?: string;
   paymentReference?: string;
   gatewayProvider?: string;
+  gatewayOrderId?: string;
+  gatewayPaymentId?: string;
   paymentMethodPlaceholder: string;
+  notes?: string;
   recordedAt: string;
-  organizationId?: { name?: string; orgCode?: string };
+  organizationId?: {
+    _id?: string;
+    name?: string;
+    orgCode?: string;
+    type?: "COACHING_CENTRE" | "PRIVATE_TUTOR";
+    ownerName?: string;
+    email?: string;
+    phone?: string;
+    subscriptionPlan?: string;
+  };
+}
+
+interface PlanBreakdownItem {
+  planId: string;
+  planName: string;
+  amountInr: number;
+  durationMonths: number;
+  maxStudents: number;
+  transactionsCount: number;
+  organizationsCount: number;
+  totalCollectedInr: number;
+}
+
+interface RazorpaySummary {
+  totalTransactions: number;
+  uniqueOrganizations: number;
+  totalRevenueInr: number;
+  planBreakdown: PlanBreakdownItem[];
 }
 
 export default function OwnerPaymentsPage() {
   const [orgs, setOrgs] = React.useState<PaymentOrg[]>([]);
   const [records, setRecords] = React.useState<PaymentLog[]>([]);
+  const [razorpayRecords, setRazorpayRecords] = React.useState<PaymentLog[]>([]);
+  const [razorpaySummary, setRazorpaySummary] = React.useState<RazorpaySummary | null>(null);
+  const [rzpPlanFilter, setRzpPlanFilter] = React.useState<string>("ALL");
+  const [rzpTypeFilter, setRzpTypeFilter] = React.useState<string>("ALL");
+  const [rzpSearch, setRzpSearch] = React.useState("");
   const [selectedOrg, setSelectedOrg] = React.useState<PaymentOrg | null>(null);
   const [status, setStatus] = React.useState<"PAID" | "UNPAID" | "TRIAL">("PAID");
-  const [capacity, setCapacity] = React.useState(100);
+  const [capacity, setCapacity] = React.useState(50);
   const [planName, setPlanName] = React.useState("");
   const [refCode, setRefCode] = React.useState("");
   const [msg, setMsg] = React.useState<string | null>(null);
@@ -52,7 +94,45 @@ export default function OwnerPaymentsPage() {
     const json = await res.json();
     setOrgs(json.organizations ?? []);
     setRecords(json.records ?? []);
+    setRazorpayRecords(json.razorpayRecords ?? []);
+    setRazorpaySummary(json.razorpaySummary ?? null);
   }, []);
+
+  const filteredRazorpayRecords = React.useMemo(() => {
+    const q = rzpSearch.trim().toLowerCase();
+    return razorpayRecords.filter((r) => {
+      if (rzpTypeFilter !== "ALL" && r.organizationId?.type !== rzpTypeFilter) {
+        return false;
+      }
+      if (rzpPlanFilter !== "ALL") {
+        const selectedTier = razorpaySummary?.planBreakdown.find(
+          (p) => p.planId === rzpPlanFilter
+        );
+        if (selectedTier) {
+          const matchesPlan =
+            typeof r.amountInr === "number" && r.amountInr > 0
+              ? r.amountInr === selectedTier.amountInr
+              : r.planName
+              ? r.planName === selectedTier.planName
+              : r.organizationId?.subscriptionPlan === selectedTier.planId;
+          if (!matchesPlan) return false;
+        }
+      }
+      if (!q) return true;
+      return [
+        r.organizationId?.name,
+        r.organizationId?.orgCode,
+        r.organizationId?.ownerName,
+        r.organizationId?.email,
+        r.planName,
+        r.gatewayPaymentId,
+        r.gatewayOrderId,
+        r.paymentReference,
+      ]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [razorpayRecords, razorpaySummary, rzpPlanFilter, rzpTypeFilter, rzpSearch]);
 
   React.useEffect(() => {
     load();
@@ -96,6 +176,223 @@ export default function OwnerPaymentsPage() {
           {msg}
         </div>
       ) : null}
+
+      <Card className="border-emerald-200/80">
+        <CardHeader className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-navy-900">
+                <ShieldCheck className="h-5 w-5 text-emerald-600" aria-hidden="true" />
+                Razorpay Online Payments (By Plan)
+              </CardTitle>
+              <p className="mt-1 text-xs text-slate-600">
+                Coaching Centres and Private Tuition Teachers who paid online through Razorpay, grouped by plan, amount, and transaction ID.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-right">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-700">
+                  Total Razorpay Collected
+                </p>
+                <p className="flex items-center justify-end gap-0.5 text-lg font-bold text-emerald-900">
+                  <IndianRupee className="h-4 w-4" aria-hidden="true" />
+                  {(razorpaySummary?.totalRevenueInr ?? 0).toLocaleString("en-IN")}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-right">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                  Online Paid Orgs / Txns
+                </p>
+                <p className="text-lg font-bold text-navy-900">
+                  {razorpaySummary?.uniqueOrganizations ?? 0}{" "}
+                  <span className="text-xs font-medium text-slate-500">
+                    ({razorpaySummary?.totalTransactions ?? 0} txns)
+                  </span>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Plan breakdown pills (clickable filter) */}
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            <button
+              type="button"
+              onClick={() => setRzpPlanFilter("ALL")}
+              className={`rounded-xl border p-3 text-left transition-colors ${
+                rzpPlanFilter === "ALL"
+                  ? "border-navy-600 bg-navy-50/70"
+                  : "border-slate-200 bg-white hover:bg-slate-50"
+              }`}
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                All Razorpay Plans
+              </div>
+              <div className="mt-1 text-base font-bold text-navy-900">
+                {razorpaySummary?.totalTransactions ?? 0} Payments
+              </div>
+              <div className="text-xs text-slate-600">
+                ₹{(razorpaySummary?.totalRevenueInr ?? 0).toLocaleString("en-IN")} total
+              </div>
+            </button>
+            {(razorpaySummary?.planBreakdown ?? []).map((plan) => (
+              <button
+                key={plan.planId}
+                type="button"
+                onClick={() =>
+                  setRzpPlanFilter((cur) => (cur === plan.planId ? "ALL" : plan.planId))
+                }
+                className={`rounded-xl border p-3 text-left transition-colors ${
+                  rzpPlanFilter === plan.planId
+                    ? "border-emerald-600 bg-emerald-50/80"
+                    : "border-slate-200 bg-white hover:bg-slate-50"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-navy-900">
+                    ₹{plan.amountInr.toLocaleString("en-IN")}
+                  </span>
+                  <Badge variant={plan.transactionsCount > 0 ? "success" : "neutral"}>
+                    {plan.durationMonths} {plan.durationMonths === 1 ? "Mo" : "Mos"} · {plan.maxStudents} Cap
+                  </Badge>
+                </div>
+                <div className="mt-1 truncate text-[11px] text-slate-500">{plan.planName}</div>
+                <div className="mt-1 text-xs font-semibold text-emerald-800">
+                  {plan.organizationsCount} paid ({plan.transactionsCount} txns · ₹
+                  {plan.totalCollectedInr.toLocaleString("en-IN")})
+                </div>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[220px] flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <Input
+                value={rzpSearch}
+                onChange={(e) => setRzpSearch(e.target.value)}
+                placeholder="Search by org, teacher, email, pay_..., order_..."
+                className="pl-9"
+              />
+            </div>
+            <Select
+              aria-label="Filter Razorpay payments by organization type"
+              value={rzpTypeFilter}
+              onChange={(e) => setRzpTypeFilter(e.target.value)}
+              className="w-48"
+            >
+              <option value="ALL">All Types</option>
+              <option value="COACHING_CENTRE">Coaching Centres</option>
+              <option value="PRIVATE_TUTOR">Private Tutors</option>
+            </Select>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div tabIndex={0} role="region" aria-label="Razorpay online payments table" className="table-region">
+            <table className="text-left text-xs sm:text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                <tr>
+                  <th scope="col" className="px-4 py-3">Organization / Tutor</th>
+                  <th scope="col" className="px-4 py-3">Plan Purchased</th>
+                  <th scope="col" className="px-4 py-3">Amount &amp; Cap</th>
+                  <th scope="col" className="px-4 py-3">Razorpay Payment &amp; Order ID</th>
+                  <th scope="col" className="px-4 py-3">Validity Window</th>
+                  <th scope="col" className="px-4 py-3">Paid On</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredRazorpayRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">
+                      No Razorpay online transactions match your current filters yet.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRazorpayRecords.map((r) => (
+                    <tr key={r._id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5 font-semibold text-navy-900">
+                          <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                          <span>{r.organizationId?.name ?? "Organization"}</span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <span className="font-mono">{r.organizationId?.orgCode ?? "—"}</span>
+                          {r.organizationId?.type ? (
+                            <Badge variant={r.organizationId.type === "COACHING_CENTRE" ? "blue" : "warning"}>
+                              {r.organizationId.type === "COACHING_CENTRE"
+                                ? "Coaching Centre"
+                                : "Private Tutor"}
+                            </Badge>
+                          ) : null}
+                        </div>
+                        {r.organizationId?.ownerName || r.organizationId?.email ? (
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {r.organizationId?.ownerName ?? ""}{" "}
+                            {r.organizationId?.email ? `(${r.organizationId.email})` : ""}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-800">{r.planName}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {r.billingCycle === "MONTHLY"
+                            ? "1 Month"
+                            : r.billingCycle?.replace("_MONTHS", " Months") ?? "Subscription"}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-emerald-700">
+                          ₹{(r.amountInr ?? 0).toLocaleString("en-IN")}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Up to {r.assignedCapacity} students
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-slate-700">
+                        <div>
+                          <span className="text-slate-400">Pay: </span>
+                          {r.gatewayPaymentId || r.paymentReference || "—"}
+                        </div>
+                        {r.gatewayOrderId ? (
+                          <div>
+                            <span className="text-slate-400">Ord: </span>
+                            {r.gatewayOrderId}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        {r.periodStart || r.periodEnd ? (
+                          <div className="flex items-start gap-1">
+                            <CalendarDays className="mt-0.5 h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                            <div>
+                              <div>{r.periodStart ? formatDateTimeIST(r.periodStart) : "—"}</div>
+                              <div className="text-[11px] text-slate-400">
+                                to {r.periodEnd ? formatDateTimeIST(r.periodEnd) : "—"}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={r.status === "PAID" ? "success" : "warning"}>
+                          {r.status} · Razorpay
+                        </Badge>
+                        <div className="mt-1 text-[11px] text-slate-500">
+                          {formatDateTimeIST(r.recordedAt)}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

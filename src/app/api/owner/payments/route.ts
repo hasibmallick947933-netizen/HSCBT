@@ -6,7 +6,12 @@ import { Organization, PaymentRecord } from "@/models";
 import { csrfForbiddenResponse, getClientIp, verifyCsrfOrigin } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 
-import { addDays, MONTHLY_SUBSCRIPTION_INR, SUBSCRIPTION_PERIOD_DAYS } from "@/lib/subscription";
+import {
+  addDays,
+  MONTHLY_SUBSCRIPTION_INR,
+  SUBSCRIPTION_PERIOD_DAYS,
+  SUBSCRIPTION_TIERS,
+} from "@/lib/subscription";
 
 const updatePaymentSchema = z.object({
   organizationId: z.string(),
@@ -23,21 +28,82 @@ export async function GET() {
   if ("error" in auth) return auth.error;
 
   await connectDB();
-  const [organizations, records] = await Promise.all([
+  const [organizations, records, razorpayRecords] = await Promise.all([
     Organization.find({})
       .select(
-        "name orgCode adminCode type maxStudentCapacity paymentStatus subscriptionStatus subscriptionAmountInr subscriptionStartDate subscriptionExpiryDate planPlaceholder paymentReference status"
+        "name orgCode adminCode type ownerName email phone maxStudentCapacity paymentStatus subscriptionPlan subscriptionStatus subscriptionAmountInr subscriptionStartDate subscriptionExpiryDate planPlaceholder paymentReference status"
       )
       .sort({ createdAt: -1 })
       .lean(),
     PaymentRecord.find({})
-      .populate("organizationId", "name orgCode type")
+      .populate("organizationId", "name orgCode type ownerName email subscriptionPlan")
       .sort({ recordedAt: -1 })
       .limit(100)
       .lean(),
+    PaymentRecord.find({
+      $or: [
+        { gatewayProvider: "RAZORPAY" },
+        { gatewayPaymentId: /^pay_/i },
+        { paymentReference: /^pay_/i },
+        { gatewayOrderId: /^order_/i },
+      ],
+    })
+      .populate("organizationId", "name orgCode type ownerName email phone subscriptionPlan")
+      .sort({ recordedAt: -1 })
+      .limit(200)
+      .lean(),
   ]);
 
-  return NextResponse.json({ organizations, records });
+  const paidRazorpay = razorpayRecords.filter((r) => r.status === "PAID");
+  const uniquePaidOrgIds = new Set(
+    paidRazorpay.map((r) => {
+      const orgRef = r.organizationId as unknown as { _id?: unknown } | undefined;
+      return String(orgRef?._id ?? r.organizationId ?? "");
+    })
+  );
+
+  const planBreakdown = SUBSCRIPTION_TIERS.map((tier) => {
+    const matched = paidRazorpay.filter((r) => {
+      if (typeof r.amountInr === "number" && r.amountInr > 0) {
+        return r.amountInr === tier.amountInr;
+      }
+      if (r.planName) {
+        return r.planName === tier.name;
+      }
+      const orgRef = r.organizationId as unknown as { subscriptionPlan?: string } | undefined;
+      return orgRef?.subscriptionPlan === tier.id;
+    });
+    const orgIds = new Set(
+      matched.map((r) => {
+        const orgRef = r.organizationId as unknown as { _id?: unknown } | undefined;
+        return String(orgRef?._id ?? r.organizationId ?? "");
+      })
+    );
+    return {
+      planId: tier.id,
+      planName: tier.name,
+      amountInr: tier.amountInr,
+      durationMonths: tier.durationMonths,
+      maxStudents: tier.maxStudents,
+      transactionsCount: matched.length,
+      organizationsCount: orgIds.size,
+      totalCollectedInr: matched.reduce((sum, r) => sum + (r.amountInr || 0), 0),
+    };
+  });
+
+  const razorpaySummary = {
+    totalTransactions: paidRazorpay.length,
+    uniqueOrganizations: uniquePaidOrgIds.size,
+    totalRevenueInr: paidRazorpay.reduce((sum, r) => sum + (r.amountInr || 0), 0),
+    planBreakdown,
+  };
+
+  return NextResponse.json({
+    organizations,
+    records,
+    razorpayRecords,
+    razorpaySummary,
+  });
 }
 
 export async function POST(req: NextRequest) {
