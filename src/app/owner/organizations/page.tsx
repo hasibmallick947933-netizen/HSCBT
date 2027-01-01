@@ -113,6 +113,9 @@ export default function OwnerOrganizationsPage() {
   const [editingCapId, setEditingCapId] = React.useState<string | null>(null);
   const [editingCapValue, setEditingCapValue] = React.useState("");
   const [inlineSavingId, setInlineSavingId] = React.useState<string | null>(null);
+  const [markPaidTarget, setMarkPaidTarget] = React.useState<OrgItem | null>(null);
+  const [markPaidMonths, setMarkPaidMonths] = React.useState<1 | 2 | 3>(1);
+  const [editDurationChoice, setEditDurationChoice] = React.useState<"KEEP" | "1" | "2" | "3">("1");
 
   // Inspect & Reset Credentials
   const [inspectOrg, setInspectOrg] = React.useState<OrgItem | null>(null);
@@ -201,6 +204,7 @@ export default function OwnerOrganizationsPage() {
     setMaxStudentCapacity(o.maxStudentCapacity);
     setOrgStatus(o.status);
     setPaymentStatus(o.paymentStatus);
+    setEditDurationChoice(o.paymentStatus === "PAID" ? "KEEP" : "1");
     setErrorMsg(null);
   };
 
@@ -237,6 +241,9 @@ export default function OwnerOrganizationsPage() {
             ...(selectedPlanPreset !== "CUSTOM" ? { planId: selectedPlanPreset } : {}),
             status: orgStatus,
             paymentStatus,
+            ...(paymentStatus === "PAID" && editDurationChoice !== "KEEP"
+              ? { durationMonths: Number(editDurationChoice) as 1 | 2 | 3 }
+              : {}),
           }),
         });
         const json = await res.json();
@@ -267,6 +274,9 @@ export default function OwnerOrganizationsPage() {
             subjectsTaught,
             status: orgStatus,
             paymentStatus,
+            ...(paymentStatus === "PAID" && editDurationChoice !== "KEEP"
+              ? { durationMonths: Number(editDurationChoice) as 1 | 2 | 3 }
+              : {}),
           }),
         });
         const json = await res.json();
@@ -320,6 +330,12 @@ export default function OwnerOrganizationsPage() {
     org: OrgItem,
     nextPaymentStatus: OrgItem["paymentStatus"]
   ) => {
+    if (nextPaymentStatus === "PAID") {
+      setMarkPaidTarget(org);
+      setMarkPaidMonths(1);
+      setErrorMsg(null);
+      return;
+    }
     setInlineSavingId(org._id);
     setErrorMsg(null);
     try {
@@ -334,6 +350,37 @@ export default function OwnerOrganizationsPage() {
         await loadOrgs();
       } else {
         setErrorMsg(json.error || `Failed to update payment status for "${org.name}".`);
+      }
+    } finally {
+      setInlineSavingId(null);
+    }
+  };
+
+  const confirmMarkPaid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!markPaidTarget) return;
+    setInlineSavingId(markPaidTarget._id);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/owner/organizations/${markPaidTarget._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentStatus: "PAID",
+          durationMonths: markPaidMonths,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setStatusMsg(
+          `Marked "${markPaidTarget.name}" PAID for ${markPaidMonths} ${
+            markPaidMonths === 1 ? "month" : "months"
+          } (${markPaidMonths * 30} days).`
+        );
+        setMarkPaidTarget(null);
+        await loadOrgs();
+      } else {
+        setErrorMsg(json.error || `Failed to mark "${markPaidTarget.name}" as PAID.`);
       }
     } finally {
       setInlineSavingId(null);
@@ -649,6 +696,9 @@ export default function OwnerOrganizationsPage() {
                         </select>
                         <span className="text-[11px] text-slate-500">
                           {o.subscription?.effectiveStatus ?? o.paymentStatus}
+                          {o.subscription?.isActive && o.subscription.daysRemaining > 0
+                            ? ` · ${o.subscription.daysRemaining}d left`
+                            : ""}
                         </span>
                       </div>
                     </td>
@@ -1081,15 +1131,45 @@ export default function OwnerOrganizationsPage() {
               <Select
                 id="org-pay"
                 value={paymentStatus}
-                onChange={(e) =>
-                  setPaymentStatus(e.target.value as OrgItem["paymentStatus"])
-                }
+                onChange={(e) => {
+                  const next = e.target.value as OrgItem["paymentStatus"];
+                  setPaymentStatus(next);
+                  if (
+                    editingOrg &&
+                    next === "PAID" &&
+                    editingOrg.paymentStatus !== "PAID" &&
+                    editDurationChoice === "KEEP"
+                  ) {
+                    setEditDurationChoice("1");
+                  }
+                }}
               >
                 <option value="TRIAL">Trial / Onboarding</option>
                 <option value="PAID">Paid</option>
                 <option value="UNPAID">Unpaid</option>
               </Select>
             </div>
+            {editingOrg && paymentStatus === "PAID" ? (
+              <div className="space-y-1.5">
+                <label htmlFor="org-paid-months" className="text-sm font-medium text-slate-800">
+                  Paid Validity Period
+                </label>
+                <Select
+                  id="org-paid-months"
+                  value={editDurationChoice}
+                  onChange={(e) =>
+                    setEditDurationChoice(e.target.value as "KEEP" | "1" | "2" | "3")
+                  }
+                >
+                  {editingOrg.paymentStatus === "PAID" ? (
+                    <option value="KEEP">Keep existing expiry</option>
+                  ) : null}
+                  <option value="1">1 Month (30 days from today)</option>
+                  <option value="2">2 Months (60 days from today)</option>
+                  <option value="3">3 Months (90 days from today)</option>
+                </Select>
+              </div>
+            ) : null}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
@@ -1104,6 +1184,68 @@ export default function OwnerOrganizationsPage() {
             </Button>
             <Button type="submit" disabled={saving}>
               {saving ? "Saving..." : editingOrg ? "Save Changes" : "Assign Organization & Issue ID"}
+            </Button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Mark Paid Duration Picker Modal */}
+      <ModalDialog
+        open={Boolean(markPaidTarget)}
+        onClose={() => setMarkPaidTarget(null)}
+        title={`Select Paid Duration — ${markPaidTarget?.name ?? ""}`}
+        description="Choose how many months this organization should remain PAID before expiring."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={confirmMarkPaid} className="space-y-4">
+          <div className="grid grid-cols-3 gap-2.5">
+            {([1, 2, 3] as const).map((months) => {
+              const selected = markPaidMonths === months;
+              const days = months * 30;
+              return (
+                <button
+                  key={months}
+                  type="button"
+                  onClick={() => setMarkPaidMonths(months)}
+                  className={`rounded-xl border p-3 text-left transition-colors ${
+                    selected
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-600"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="text-sm font-bold">
+                    {months} {months === 1 ? "Month" : "Months"}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-500">{days} days</div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+            Validity: <strong>{markPaidMonths * 30} days</strong> from now — expires on{" "}
+            <strong>
+              {formatDateTimeIST(
+                new Date(Date.now() + markPaidMonths * 30 * 24 * 60 * 60 * 1000)
+              )}
+            </strong>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setMarkPaidTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={inlineSavingId === markPaidTarget?._id}
+            >
+              {inlineSavingId === markPaidTarget?._id
+                ? "Saving..."
+                : `Mark Paid (${markPaidMonths} ${markPaidMonths === 1 ? "Mo" : "Mos"})`}
             </Button>
           </div>
         </form>

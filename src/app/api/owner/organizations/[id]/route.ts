@@ -43,6 +43,7 @@ const patchOrgSchema = z.object({
   subscriptionAmountInr: z.number().int().min(0).max(500000).optional(),
   status: z.enum(["ACTIVE", "DEACTIVATED", "SUSPENDED", "PENDING"]).optional(),
   paymentStatus: z.enum(["PAID", "UNPAID", "TRIAL"]).optional(),
+  durationMonths: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   subscriptionStatus: z
     .enum(["ACTIVE", "EXPIRED", "PENDING_PAYMENT", "PENDING_APPROVAL", "CANCELLED"])
     .optional(),
@@ -124,6 +125,7 @@ export async function PATCH(
 
   const d = parsed.data;
   const now = new Date();
+  const prevPaymentStatus = org.paymentStatus;
   let generatedCredentials: { adminId: string; temporaryPassword: string } | undefined;
 
   if (d.name !== undefined) org.name = d.name;
@@ -148,22 +150,34 @@ export async function PATCH(
   if (d.paymentStatus !== undefined) org.paymentStatus = d.paymentStatus;
   if (d.subscriptionStatus !== undefined) {
     org.subscriptionStatus = d.subscriptionStatus;
-  } else if (d.paymentStatus !== undefined && d.action !== "REJECT_REGISTRATION") {
-    if (d.paymentStatus === "PAID" || d.paymentStatus === "TRIAL") {
+  } else if (
+    (d.paymentStatus !== undefined || d.durationMonths !== undefined) &&
+    d.action !== "REJECT_REGISTRATION"
+  ) {
+    if (org.paymentStatus === "PAID" || org.paymentStatus === "TRIAL") {
       org.subscriptionStatus =
         org.status === "PENDING" && !org.adminUserId ? "PENDING_APPROVAL" : "ACTIVE";
-      if (!org.subscriptionStartDate) org.subscriptionStartDate = now;
-      if (!org.subscriptionExpiryDate || org.subscriptionExpiryDate <= now) {
-        const tier = getSubscriptionTier(
-          d.planId ?? org.subscriptionPlan,
-          org.maxStudentCapacity
-        );
-        org.subscriptionExpiryDate = addDays(
-          now,
-          tier.durationDays || SUBSCRIPTION_PERIOD_DAYS
-        );
+      if (d.durationMonths !== undefined && org.paymentStatus === "PAID") {
+        org.subscriptionStartDate = now;
+        org.subscriptionExpiryDate = addDays(now, d.durationMonths * 30);
+      } else {
+        if (!org.subscriptionStartDate) org.subscriptionStartDate = now;
+        if (
+          !org.subscriptionExpiryDate ||
+          org.subscriptionExpiryDate <= now ||
+          (d.paymentStatus === "PAID" && prevPaymentStatus !== "PAID")
+        ) {
+          const tier = getSubscriptionTier(
+            d.planId ?? org.subscriptionPlan,
+            org.maxStudentCapacity
+          );
+          org.subscriptionExpiryDate = addDays(
+            now,
+            tier.durationDays || SUBSCRIPTION_PERIOD_DAYS
+          );
+        }
       }
-    } else if (d.paymentStatus === "UNPAID") {
+    } else if (org.paymentStatus === "UNPAID") {
       org.subscriptionStatus = org.status === "PENDING" ? "PENDING_PAYMENT" : "EXPIRED";
     }
   }
@@ -294,6 +308,7 @@ export async function PATCH(
 
   if (
     d.paymentStatus !== undefined ||
+    d.durationMonths !== undefined ||
     d.maxStudentCapacity !== undefined ||
     d.extendDays !== undefined
   ) {
@@ -302,7 +317,11 @@ export async function PATCH(
       planName: org.planPlaceholder,
       amountInr: org.subscriptionAmountInr ?? 1000,
       currency: "INR",
-      billingCycle: "MONTHLY",
+      billingCycle: d.durationMonths
+        ? d.durationMonths === 1
+          ? "MONTHLY"
+          : `${d.durationMonths}_MONTHS`
+        : "MONTHLY",
       assignedCapacity: org.maxStudentCapacity,
       status: org.paymentStatus,
       periodStart: org.subscriptionStartDate,
@@ -310,6 +329,8 @@ export async function PATCH(
       paymentReference: org.paymentReference,
       notes: d.extendDays
         ? `Extended by ${d.extendDays} days by Platform Owner`
+        : d.durationMonths
+        ? `Marked PAID for ${d.durationMonths} month${d.durationMonths > 1 ? "s" : ""} (${d.durationMonths * 30} days) by Platform Owner`
         : "Updated by Platform Owner",
       recordedBy: auth.session.userId,
     });
