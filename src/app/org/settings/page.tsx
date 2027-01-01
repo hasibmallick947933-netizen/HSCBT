@@ -12,6 +12,7 @@ import {
 } from "@/components/payments/razorpay-checkout-button";
 import {
   SUBSCRIPTION_TIERS,
+  calculateSubscriptionPlan,
   getSubscriptionTier,
   formatInr,
   type SubscriptionPlanId,
@@ -40,12 +41,25 @@ export default function OrgSettingsPage() {
   const [subscription, setSubscription] = React.useState<SubscriptionInfo | null>(null);
   const [selectedPlanId, setSelectedPlanId] = React.useState<SubscriptionPlanId>("M1_30");
   const [activeStudentCount, setActiveStudentCount] = React.useState(0);
+  const [useCustomDuration, setUseCustomDuration] = React.useState(false);
+  const [customMonths, setCustomMonths] = React.useState(4);
+  const [customCapacity, setCustomCapacity] = React.useState<30 | 50>(50);
   const [renewing, setRenewing] = React.useState(false);
 
   const selectedTier = React.useMemo(
     () => getSubscriptionTier(selectedPlanId),
     [selectedPlanId]
   );
+
+  const applyCustomRenewal = (months: number, capacity: 30 | 50) => {
+    const safeMonths = Math.max(1, Math.min(36, Math.floor(months || 1)));
+    const safeCap: 30 | 50 = activeStudentCount > 30 ? 50 : capacity;
+    const plan = calculateSubscriptionPlan(safeMonths, safeCap);
+    setUseCustomDuration(true);
+    setCustomMonths(safeMonths);
+    setCustomCapacity(safeCap);
+    setSelectedPlanId(plan.id);
+  };
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -227,14 +241,17 @@ export default function OrgSettingsPage() {
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 {SUBSCRIPTION_TIERS.map((tier) => {
-                  const active = selectedPlanId === tier.id;
+                  const active = !useCustomDuration && selectedPlanId === tier.id;
                   const tooSmall = activeStudentCount > tier.maxStudents;
                   return (
                     <button
                       key={tier.id}
                       type="button"
                       disabled={tooSmall}
-                      onClick={() => setSelectedPlanId(tier.id)}
+                      onClick={() => {
+                        setUseCustomDuration(false);
+                        setSelectedPlanId(tier.id);
+                      }}
                       className={`rounded-lg border p-2.5 text-left text-xs transition-colors ${
                         active
                           ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600"
@@ -258,6 +275,102 @@ export default function OrgSettingsPage() {
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Multi-Month Custom Renewal (4, 5, 6, 7+ months) */}
+              <div
+                className={`rounded-lg border p-3 text-xs space-y-2.5 ${
+                  useCustomDuration
+                    ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600"
+                    : "border-slate-200 bg-white"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-navy-900">
+                      Custom Multi-Month Plan (4, 5, 6, 7+ Months)
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      30 cap: ₹1,000 × mos &bull; 50 cap (4+ mos): ₹1,500 × mos − ₹500
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (useCustomDuration) {
+                        setUseCustomDuration(false);
+                        setSelectedPlanId(activeStudentCount > 30 ? "M1_50" : "M1_30");
+                      } else {
+                        applyCustomRenewal(customMonths, activeStudentCount > 30 ? 50 : customCapacity);
+                      }
+                    }}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
+                      useCustomDuration
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {useCustomDuration ? "Custom Active" : "Select 4+ Mos"}
+                  </button>
+                </div>
+
+                {useCustomDuration ? (
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={activeStudentCount > 30}
+                        onClick={() => applyCustomRenewal(customMonths, 30)}
+                        className={`rounded border px-2 py-1.5 font-semibold ${
+                          customCapacity === 30
+                            ? "border-blue-600 bg-blue-600 text-white"
+                            : "border-slate-200 bg-white text-slate-700"
+                        } disabled:opacity-45 disabled:cursor-not-allowed`}
+                      >
+                        30 Students (₹1,000/mo)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyCustomRenewal(customMonths, 50)}
+                        className={`rounded border px-2 py-1.5 font-semibold ${
+                          customCapacity === 50
+                            ? "border-blue-600 bg-blue-600 text-white"
+                            : "border-slate-200 bg-white text-slate-700"
+                        }`}
+                      >
+                        50 Students
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[4, 5, 6, 7, 12].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => applyCustomRenewal(m, customCapacity)}
+                          className={`rounded border px-2 py-1 font-semibold ${
+                            customMonths === m
+                              ? "border-blue-600 bg-blue-600 text-white"
+                              : "border-slate-200 bg-white text-slate-700"
+                          }`}
+                        >
+                          {m}m
+                        </button>
+                      ))}
+                      <Input
+                        type="number"
+                        aria-label="Custom months"
+                        min={1}
+                        max={36}
+                        value={customMonths}
+                        onChange={(e) => applyCustomRenewal(Number(e.target.value), customCapacity)}
+                        className="h-7 w-16 bg-white px-2 text-xs font-bold"
+                      />
+                      <span className="ml-auto font-bold text-navy-900">
+                        {formatInr(selectedTier.amountInr)} ({selectedTier.durationDays}d)
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
               </div>
               <RazorpayCheckoutButton
                 amountPaise={selectedTier.amountInr * 100}

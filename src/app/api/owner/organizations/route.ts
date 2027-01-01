@@ -13,6 +13,7 @@ import {
   getSubscriptionTier,
   MONTHLY_SUBSCRIPTION_INR,
   SUBSCRIPTION_PERIOD_DAYS,
+  SUBSCRIPTION_PLAN_ID_REGEX,
 } from "@/lib/subscription";
 import {
   Organization,
@@ -48,7 +49,8 @@ const createOrgSchema = z.object({
   maxStudentCapacity: z.number().int().min(1).max(100000).default(50),
   subscriptionDays: z.number().int().min(1).max(3650).default(SUBSCRIPTION_PERIOD_DAYS),
   planId: z
-    .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+    .string()
+    .regex(SUBSCRIPTION_PLAN_ID_REGEX, "Invalid subscription plan.")
     .optional(),
   subscriptionAmountInr: z.number().int().min(0).max(500000).optional(),
   status: z.enum(["ACTIVE", "DEACTIVATED", "SUSPENDED", "PENDING"]).default("ACTIVE"),

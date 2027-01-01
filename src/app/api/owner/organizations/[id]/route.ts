@@ -23,6 +23,7 @@ import {
   computeSubscriptionSnapshot,
   getSubscriptionTier,
   SUBSCRIPTION_PERIOD_DAYS,
+  SUBSCRIPTION_PLAN_ID_REGEX,
 } from "@/lib/subscription";
 
 const patchOrgSchema = z.object({
@@ -38,7 +39,8 @@ const patchOrgSchema = z.object({
   teachingExperience: z.string().trim().max(120).optional(),
   maxStudentCapacity: z.number().int().min(1).max(100000).optional(),
   planId: z
-    .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+    .string()
+    .regex(SUBSCRIPTION_PLAN_ID_REGEX, "Invalid subscription plan.")
     .optional(),
   subscriptionAmountInr: z.number().int().min(0).max(500000).optional(),
   status: z.enum(["ACTIVE", "DEACTIVATED", "SUSPENDED", "PENDING"]).optional(),

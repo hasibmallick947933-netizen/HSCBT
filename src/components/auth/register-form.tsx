@@ -29,6 +29,7 @@ import {
 import { postJsonWithRetry } from "@/lib/safe-fetch";
 import {
   SUBSCRIPTION_TIERS,
+  calculateSubscriptionPlan,
   getSubscriptionTier,
   recommendTierForStudentCount,
   formatInr,
@@ -138,14 +139,29 @@ export function RegisterForm({
   const [currentStudentCount, setCurrentStudentCount] = React.useState(25);
   const [selectedPlanId, setSelectedPlanId] = React.useState<SubscriptionPlanId>("M1_30");
   const [maxStudentCapacity, setMaxStudentCapacity] = React.useState(30);
+  const [useCustomDuration, setUseCustomDuration] = React.useState(false);
+  const [customMonths, setCustomMonths] = React.useState(4);
+  const [customCapacity, setCustomCapacity] = React.useState<30 | 50>(50);
 
   const selectedTier = React.useMemo(
     () => getSubscriptionTier(selectedPlanId, maxStudentCapacity),
     [selectedPlanId, maxStudentCapacity]
   );
 
+  const applyCustomPlan = (months: number, capacity: 30 | 50) => {
+    const safeMonths = Math.max(1, Math.min(36, Math.floor(months || 1)));
+    const safeCap: 30 | 50 = currentStudentCount > 30 ? 50 : capacity;
+    const plan = calculateSubscriptionPlan(safeMonths, safeCap);
+    setUseCustomDuration(true);
+    setCustomMonths(safeMonths);
+    setCustomCapacity(safeCap);
+    setSelectedPlanId(plan.id);
+    setMaxStudentCapacity(plan.maxStudents);
+  };
+
   const selectPlan = (planId: SubscriptionPlanId) => {
     const tier = getSubscriptionTier(planId);
+    setUseCustomDuration(false);
     setSelectedPlanId(tier.id);
     setMaxStudentCapacity(tier.maxStudents);
   };
@@ -467,10 +483,14 @@ export function RegisterForm({
                     onChange={(e) => {
                       const nextCount = Number(e.target.value);
                       setCurrentStudentCount(nextCount);
-                      if (nextCount > 30 && selectedPlanId === "M1_30") {
-                        const recommended = recommendTierForStudentCount(nextCount);
-                        setSelectedPlanId(recommended.id);
-                        setMaxStudentCapacity(recommended.maxStudents);
+                      if (nextCount > 30) {
+                        if (useCustomDuration) {
+                          applyCustomPlan(customMonths, 50);
+                        } else if (selectedPlanId === "M1_30") {
+                          const recommended = recommendTierForStudentCount(nextCount);
+                          setSelectedPlanId(recommended.id);
+                          setMaxStudentCapacity(recommended.maxStudents);
+                        }
                       }
                     }}
                     className="pl-10 bg-white border-[#9DBEB8]/70 focus:border-[#194350]"
@@ -510,7 +530,7 @@ export function RegisterForm({
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {SUBSCRIPTION_TIERS.map((tier) => {
-                  const active = selectedPlanId === tier.id;
+                  const active = !useCustomDuration && selectedPlanId === tier.id;
                   const tooSmall = currentStudentCount > tier.maxStudents;
                   return (
                     <button
@@ -544,6 +564,125 @@ export function RegisterForm({
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Multi-Month Custom Plan Builder (4, 5, 6, 7+ months) */}
+              <div
+                className={`rounded-xl border p-4 transition-all space-y-3 ${
+                  useCustomDuration
+                    ? "border-[#194350] bg-[#194350]/5 ring-2 ring-[#194350]/20"
+                    : "border-[#9DBEB8]/70 bg-[#F8FBFA]"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#194350]">
+                      Custom Multi-Month Plan (4, 5, 6, 7+ Months)
+                    </p>
+                    <p className="text-[11px] text-[#306270]">
+                      30 students: ₹1,000 × months &bull; 50 students (4+ mos): ₹1,500 × months − ₹500
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      useCustomDuration
+                        ? selectPlan(currentStudentCount > 30 ? "M1_50" : "M1_30")
+                        : applyCustomPlan(customMonths, currentStudentCount > 30 ? 50 : customCapacity)
+                    }
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold border transition-colors ${
+                      useCustomDuration
+                        ? "border-[#194350] bg-[#194350] text-white"
+                        : "border-[#194350]/40 bg-white text-[#194350] hover:bg-[#194350]/5"
+                    }`}
+                  >
+                    {useCustomDuration ? "Using Custom Plan" : "Customize Months"}
+                  </button>
+                </div>
+
+                {useCustomDuration ? (
+                  <div className="grid gap-3 sm:grid-cols-2 pt-1">
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-semibold text-[#194350]">
+                        Student Capacity
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={currentStudentCount > 30}
+                          onClick={() => applyCustomPlan(customMonths, 30)}
+                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                            customCapacity === 30
+                              ? "border-[#194350] bg-[#194350] text-white"
+                              : "border-[#9DBEB8]/80 bg-white text-[#194350]"
+                          } disabled:opacity-45 disabled:cursor-not-allowed`}
+                        >
+                          30 Students
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyCustomPlan(customMonths, 50)}
+                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                            customCapacity === 50
+                              ? "border-[#194350] bg-[#194350] text-white"
+                              : "border-[#9DBEB8]/80 bg-white text-[#194350]"
+                          }`}
+                        >
+                          50 Students
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="reg-custom-months"
+                        className="block text-[11px] font-semibold text-[#194350]"
+                      >
+                        Number of Months (4, 5, 6, 7...)
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        {[4, 5, 6, 7, 12].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => applyCustomPlan(m, customCapacity)}
+                            className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                              customMonths === m
+                                ? "border-[#194350] bg-[#194350] text-white"
+                                : "border-[#9DBEB8]/80 bg-white text-[#194350]"
+                            }`}
+                          >
+                            {m}m
+                          </button>
+                        ))}
+                        <Input
+                          id="reg-custom-months"
+                          type="number"
+                          min={1}
+                          max={36}
+                          value={customMonths}
+                          onChange={(e) => applyCustomPlan(Number(e.target.value), customCapacity)}
+                          className="h-8 w-16 bg-white px-2 text-xs font-bold text-[#194350]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#9DBEB8]/60 bg-white px-3 py-2 text-xs">
+                      <span className="text-[#306270]">
+                        {customCapacity === 30
+                          ? `₹1,000 × ${customMonths} ${customMonths === 1 ? "month" : "months"}`
+                          : customMonths >= 4
+                          ? `(₹1,500 × ${customMonths} months) − ₹500`
+                          : selectedTier.shortLabel}
+                        {" · "}
+                        {selectedTier.durationDays} days validity
+                      </span>
+                      <strong className="text-sm text-[#194350]">
+                        Total: {formatInr(selectedTier.amountInr)}
+                      </strong>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
 

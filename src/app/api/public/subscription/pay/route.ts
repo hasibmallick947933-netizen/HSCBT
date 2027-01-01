@@ -6,6 +6,7 @@ import { paymentGateway } from "@/lib/payment-gateway";
 import {
   addDays,
   getSubscriptionTier,
+  SUBSCRIPTION_PLAN_ID_REGEX,
 } from "@/lib/subscription";
 import { getRazorpayClient } from "@/lib/razorpay";
 import {
@@ -19,7 +20,8 @@ const paySubscriptionSchema = z.union([
   z.object({
     organizationId: z.string().min(1),
     planId: z
-      .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+      .string()
+      .regex(SUBSCRIPTION_PLAN_ID_REGEX, "Invalid subscription plan.")
       .optional(),
     razorpay_order_id: z.string().trim().min(1),
     razorpay_payment_id: z.string().trim().min(1),
@@ -28,7 +30,8 @@ const paySubscriptionSchema = z.union([
   z.object({
     organizationId: z.string().min(1),
     planId: z
-      .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+      .string()
+      .regex(SUBSCRIPTION_PLAN_ID_REGEX, "Invalid subscription plan.")
       .optional(),
     orderId: z.string().min(4),
     paymentId: z.string().trim().min(6).max(120),
@@ -85,7 +88,7 @@ export async function POST(req: NextRequest) {
       organizationId: String(org._id),
       orderId,
       paymentId,
-      amountInr: org.subscriptionAmountInr || tier.amountInr,
+      amountInr: tier.amountInr,
       checkoutSignature: "checkoutSignature" in d ? d.checkoutSignature : undefined,
       razorpaySignature: "razorpay_signature" in d ? d.razorpay_signature : undefined,
     });

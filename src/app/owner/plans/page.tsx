@@ -51,6 +51,28 @@ export default function OwnerPlansPage() {
         ))}
       </div>
 
+      <Card className="border-blue-200 bg-blue-50/40">
+        <CardHeader>
+          <CardTitle className="text-base text-navy-900">
+            Custom Multi-Month Pricing (4, 5, 6, 7+ Months)
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2 text-sm text-slate-700">
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-semibold text-navy-900">Up to 30 Students Capacity</p>
+            <p className="mt-1 text-xs text-slate-600">
+              Formula: <strong>₹1,000 × selected months</strong> (e.g., 4 mos = ₹4,000, 6 mos = ₹6,000).
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-semibold text-navy-900">Up to 50 Students Capacity (4+ Months)</p>
+            <p className="mt-1 text-xs text-slate-600">
+              Formula: <strong>(₹1,500 × selected months) − ₹500</strong> (e.g., 4 mos = ₹5,500, 5 mos = ₹7,000, 6 mos = ₹8,500).
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
       <Button asChild>
         <Link href="/owner/payments">
           Go to Payment &amp; Capacity Controls

@@ -62,17 +62,22 @@ export async function GET() {
     })
   );
 
+  const matchRecordToPreset = (
+    r: (typeof paidRazorpay)[number],
+    tier: (typeof SUBSCRIPTION_TIERS)[number]
+  ) => {
+    if (r.planName && r.planName === tier.name) return true;
+    if (typeof r.amountInr === "number" && r.amountInr === tier.amountInr) {
+      if (tier.maxStudents === 30) {
+        return !r.assignedCapacity || r.assignedCapacity <= 30;
+      }
+      return !r.assignedCapacity || r.assignedCapacity > 30;
+    }
+    return false;
+  };
+
   const planBreakdown = SUBSCRIPTION_TIERS.map((tier) => {
-    const matched = paidRazorpay.filter((r) => {
-      if (typeof r.amountInr === "number" && r.amountInr > 0) {
-        return r.amountInr === tier.amountInr;
-      }
-      if (r.planName) {
-        return r.planName === tier.name;
-      }
-      const orgRef = r.organizationId as unknown as { subscriptionPlan?: string } | undefined;
-      return orgRef?.subscriptionPlan === tier.id;
-    });
+    const matched = paidRazorpay.filter((r) => matchRecordToPreset(r, tier));
     const orgIds = new Set(
       matched.map((r) => {
         const orgRef = r.organizationId as unknown as { _id?: unknown } | undefined;
@@ -90,6 +95,28 @@ export async function GET() {
       totalCollectedInr: matched.reduce((sum, r) => sum + (r.amountInr || 0), 0),
     };
   });
+
+  const customMatched = paidRazorpay.filter(
+    (r) => !SUBSCRIPTION_TIERS.some((tier) => matchRecordToPreset(r, tier))
+  );
+  if (customMatched.length > 0) {
+    const orgIds = new Set(
+      customMatched.map((r) => {
+        const orgRef = r.organizationId as unknown as { _id?: unknown } | undefined;
+        return String(orgRef?._id ?? r.organizationId ?? "");
+      })
+    );
+    planBreakdown.push({
+      planId: "CUSTOM_MULTI",
+      planName: "Custom Multi-Month (4+ Months)",
+      amountInr: 0,
+      durationMonths: 4,
+      maxStudents: 50,
+      transactionsCount: customMatched.length,
+      organizationsCount: orgIds.size,
+      totalCollectedInr: customMatched.reduce((sum, r) => sum + (r.amountInr || 0), 0),
+    });
+  }
 
   const razorpaySummary = {
     totalTransactions: paidRazorpay.length,

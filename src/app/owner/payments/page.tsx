@@ -105,17 +105,34 @@ export default function OwnerPaymentsPage() {
         return false;
       }
       if (rzpPlanFilter !== "ALL") {
-        const selectedTier = razorpaySummary?.planBreakdown.find(
-          (p) => p.planId === rzpPlanFilter
-        );
-        if (selectedTier) {
-          const matchesPlan =
-            typeof r.amountInr === "number" && r.amountInr > 0
-              ? r.amountInr === selectedTier.amountInr
-              : r.planName
-              ? r.planName === selectedTier.planName
-              : r.organizationId?.subscriptionPlan === selectedTier.planId;
-          if (!matchesPlan) return false;
+        if (rzpPlanFilter === "CUSTOM_MULTI") {
+          const presetPlans = (razorpaySummary?.planBreakdown ?? []).filter(
+            (p) => p.planId !== "CUSTOM_MULTI"
+          );
+          const matchesAnyPreset = presetPlans.some((p) => {
+            if (r.planName && r.planName === p.planName) return true;
+            if (typeof r.amountInr === "number" && r.amountInr === p.amountInr) {
+              return p.maxStudents === 30
+                ? !r.assignedCapacity || r.assignedCapacity <= 30
+                : !r.assignedCapacity || r.assignedCapacity > 30;
+            }
+            return false;
+          });
+          if (matchesAnyPreset) return false;
+        } else {
+          const selectedTier = razorpaySummary?.planBreakdown.find(
+            (p) => p.planId === rzpPlanFilter
+          );
+          if (selectedTier) {
+            const matchesPlan =
+              (r.planName && r.planName === selectedTier.planName) ||
+              (typeof r.amountInr === "number" &&
+                r.amountInr === selectedTier.amountInr &&
+                (selectedTier.maxStudents === 30
+                  ? !r.assignedCapacity || r.assignedCapacity <= 30
+                  : !r.assignedCapacity || r.assignedCapacity > 30));
+            if (!matchesPlan) return false;
+          }
         }
       }
       if (!q) return true;
@@ -249,10 +266,14 @@ export default function OwnerPaymentsPage() {
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-bold text-navy-900">
-                    ₹{plan.amountInr.toLocaleString("en-IN")}
+                    {plan.planId === "CUSTOM_MULTI"
+                      ? "Custom 4+ Mos"
+                      : `₹${plan.amountInr.toLocaleString("en-IN")}`}
                   </span>
                   <Badge variant={plan.transactionsCount > 0 ? "success" : "neutral"}>
-                    {plan.durationMonths} {plan.durationMonths === 1 ? "Mo" : "Mos"} · {plan.maxStudents} Cap
+                    {plan.planId === "CUSTOM_MULTI"
+                      ? "30 / 50 Cap"
+                      : `${plan.durationMonths} ${plan.durationMonths === 1 ? "Mo" : "Mos"} · ${plan.maxStudents} Cap`}
                   </Badge>
                 </div>
                 <div className="mt-1 truncate text-[11px] text-slate-500">{plan.planName}</div>

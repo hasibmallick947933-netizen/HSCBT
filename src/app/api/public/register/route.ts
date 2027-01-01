@@ -6,6 +6,7 @@ import { generateUniqueOrgCode } from "@/lib/id-generator";
 import { paymentGateway } from "@/lib/payment-gateway";
 import {
   getSubscriptionTier,
+  SUBSCRIPTION_PLAN_ID_REGEX,
   type SubscriptionPlanId,
 } from "@/lib/subscription";
 import {
@@ -33,7 +34,8 @@ const registerOrgSchema = z.object({
   currentStudentCount: z.number().int().min(0).max(100000),
   maxStudentCapacity: z.number().int().min(1).max(100000),
   planId: z
-    .enum(["M1_30", "M1_50", "M2_50", "M3_50", "M1_100", "M2_100", "M3_100"])
+    .string()
+    .regex(SUBSCRIPTION_PLAN_ID_REGEX, "Invalid subscription plan selected.")
     .optional(),
 });
 
